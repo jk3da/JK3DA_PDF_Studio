@@ -52,18 +52,6 @@ Kompression (Ghostscript) nutzen freie externe Programme. Die App funktioniert o
 vollständig; zum Aktivieren siehe [`resources/bin/win/BINARIES.md`](resources/bin/win/BINARIES.md).
 Diese Programme werden bewusst **nicht mitgeliefert** (eigene Lizenzen, u. a. GPL/AGPL).
 
-## Selbst bauen
-
-```bash
-npm install
-npm run dev          # Entwicklung mit Hot-Reload
-npm test             # Unit-Tests (Vitest)
-npm run typecheck    # TypeScript
-npm run package:win  # Setup- + Portable-exe nach release/
-```
-
-**Stack:** Electron · React · TypeScript · Vite · Tailwind · [pdf.js](https://mozilla.github.io/pdf.js/) · [pdf-lib](https://pdf-lib.js.org/) · zustand
-
 ## Datenschutz
 
 Die App stellt **keine Netzwerkverbindungen** her. Keine Telemetrie, keine Update-Pings,
