@@ -1,5 +1,5 @@
 ============================================================
- JK3DA PDF Studio 1.1
+ JK3DA PDF Studio 1.2
  Kostenloser PDF-Editor — komplett offline
 ============================================================
 
@@ -11,9 +11,11 @@ Ein vollwertiger PDF-Editor für Windows:
   • Stempel (GENEHMIGT, BEZAHLT, ... auch mit Datum), Unterschriften
   • Seiten drehen, löschen, verschieben, zusammenführen, aufteilen
   • Formulare ausfüllen, Text schwärzen (echtes Schwärzen!),
-    Wasserzeichen, Passwortschutz*, PDF aus Bildern u.v.m.
-  • NEU in 1.1: Claude-Steuerung (optional) — Claude kann Formulare
-    ausfüllen und Anmerkungen setzen, du siehst alles live
+    Wasserzeichen, Passwortschutz, PDF aus Bildern u.v.m.*
+  • NEU in 1.2: Claude als Seitenfenster (Button „Claude“ oben rechts)
+    — Claude füllt Formulare aus, liest und markiert, du siehst alles
+    live. Braucht ein installiertes Claude Code mit deiner Anmeldung.
+  • Passwortschutz (AES-256) jetzt eingebaut
 
 Die App läuft zu 100 % offline: keine Cloud, kein Konto, keine
 Werbung, keine Telemetrie. Es werden keine Daten gesendet.
@@ -26,12 +28,12 @@ geht an Claude. Standardmäßig ist das AUS.
 Welche Datei nehme ich?
 -----------------------
   Ordner "Installation":
-     JK3DA PDF Studio-1.1.0-Setup.exe
+     JK3DA PDF Studio-1.2.0-Setup.exe
      → Normale Installation. Danach findest du die App im Startmenü
        und kannst PDFs per Rechtsklick → "Öffnen mit" öffnen.
 
   Ordner "Portable":
-     JK3DA PDF Studio-1.1.0-Portable.exe
+     JK3DA PDF Studio-1.2.0-Portable.exe
      → Keine Installation nötig. Einfach doppelklicken — läuft auch
        vom USB-Stick. (Erster Start dauert einen Moment.)
 
@@ -59,9 +61,9 @@ Tipps
   • PDFs kannst du auch einfach ins Fenster ziehen
   • "Speichern unter" überschreibt nie dein Original
 
-* Passwortschutz/Verschlüsselung, OCR und Office-Import benötigen
-  kostenlose Zusatzprogramme (qpdf, Tesseract, LibreOffice) — die
-  App funktioniert auch ohne sie vollständig.
+* OCR und Office-Import benötigen kostenlose Zusatzprogramme
+  (Tesseract, LibreOffice) — die App funktioniert auch ohne sie.
+  Passwortschutz nutzt das mitgelieferte qpdf (Apache-2.0).
 
 Quellcode, Updates & Fehlermeldungen:
   https://github.com/jk3da/JK3DA_PDF_Studio
