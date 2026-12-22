@@ -18,6 +18,9 @@ import {
   type ClaudeWriteRequest,
   type ClaudeWriteResult,
   type ClaudeChatEvent,
+  type ChatHistoryEntry,
+  type ChatHistorySummary,
+  type ClaudeMemory,
   type ClaudeChatStartResult
 } from '../shared/types'
 
@@ -107,6 +110,21 @@ const api = {
     stop: (): Promise<void> => ipcRenderer.invoke(IPC.claudeChatStop),
     reset: (): Promise<void> => ipcRenderer.invoke(IPC.claudeChatReset),
     available: (): Promise<boolean> => ipcRenderer.invoke(IPC.claudeChatAvailable),
+    /** Alten Chat fortsetzen (Claude-Session-ID) bzw. null = frisch. */
+    resume: (sessionId: string | null): Promise<void> => ipcRenderer.invoke(IPC.claudeChatResume, sessionId),
+    historyList: (): Promise<ChatHistorySummary[]> => ipcRenderer.invoke(IPC.claudeHistoryList),
+    historyLoad: (id: string): Promise<ChatHistoryEntry | null> => ipcRenderer.invoke(IPC.claudeHistoryLoad, id),
+    historySave: (entry: ChatHistoryEntry): Promise<void> => ipcRenderer.invoke(IPC.claudeHistorySave, entry),
+    historyDelete: (id: string): Promise<void> => ipcRenderer.invoke(IPC.claudeHistoryDelete, id),
+    memoryGet: (): Promise<ClaudeMemory> => ipcRenderer.invoke(IPC.claudeMemoryGet),
+    memorySet: (m: ClaudeMemory): Promise<ClaudeMemory> => ipcRenderer.invoke(IPC.claudeMemorySet, m),
+    onMemory: (cb: (m: ClaudeMemory) => void): (() => void) => {
+      const h = (_e: unknown, m: ClaudeMemory): void => cb(m)
+      ipcRenderer.on(IPC.claudeMemoryEvent, h)
+      return () => {
+        ipcRenderer.removeListener(IPC.claudeMemoryEvent, h)
+      }
+    },
     onEvent: (cb: (e: ClaudeChatEvent) => void): (() => void) => {
       const h = (_e: unknown, ev: ClaudeChatEvent): void => cb(ev)
       ipcRenderer.on(IPC.claudeChatEvent, h)

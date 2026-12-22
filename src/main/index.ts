@@ -20,6 +20,7 @@ import {
 import { toolAvailable, runBinary } from './sidecars'
 import { initClaudeBridge, shutdownClaudeBridge } from './claude/bridge'
 import { initClaudeChat, shutdownClaudeChat } from './claude/chat'
+import { initChatHistory } from './claude/history'
 
 const isDev = !!process.env['ELECTRON_RENDERER_URL']
 
@@ -365,6 +366,7 @@ if (!gotLock) {
     // Claude-Steuerung (lokaler MCP-Server) — nur aktiv, wenn eingeschaltet.
     void initClaudeBridge(() => mainWindow)
     initClaudeChat(() => mainWindow)
+    initChatHistory()
 
     // "Öffnen mit" / Doppelklick: Pfad aus den Startargumenten laden.
     const startupPdf = pdfArgFrom(process.argv)

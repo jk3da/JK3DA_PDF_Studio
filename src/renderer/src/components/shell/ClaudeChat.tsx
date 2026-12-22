@@ -1,7 +1,14 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { usePdfStore } from '../../lib/state/store'
 import { useClaudeStore } from '../../lib/claude/state'
-import { useChatStore, type ChatBlock } from '../../lib/claude/chat'
+import { useChatStore, type ChatBlock, type ChatView } from '../../lib/claude/chat'
+import { HistoryView, MemoryView } from './ClaudeChatViews'
+
+const VIEWS: { id: ChatView; label: string }[] = [
+  { id: 'chat', label: 'Chat' },
+  { id: 'history', label: 'Verlauf' },
+  { id: 'memory', label: 'Erinnerungen' }
+]
 
 const SUGGESTIONS = [
   'Was steht in diesem PDF?',
@@ -56,7 +63,7 @@ export default function ClaudeChat(): JSX.Element {
   const bridge = useClaudeStore((s) => s.status)
   const setBridge = useClaudeStore((s) => s.setStatus)
   const hasDoc = usePdfStore((s) => s.bytes !== null)
-  const { messages, busy, error, send, stop, reset } = useChatStore()
+  const { messages, busy, error, notice, send, stop, reset, view, setView } = useChatStore()
   const [input, setInput] = useState('')
   const [available, setAvailable] = useState<boolean | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -110,8 +117,43 @@ export default function ClaudeChat(): JSX.Element {
     )
   }
 
+  const header = (
+    <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-chrome-600 px-1.5">
+      {VIEWS.map((v) => (
+        <button
+          key={v.id}
+          type="button"
+          onClick={() => setView(v.id)}
+          className={`rounded-control px-2 py-1 text-ui-sm ${view === v.id ? 'bg-chrome-700 font-semibold text-ink' : 'text-ink-muted hover:bg-chrome-700/60 hover:text-ink'}`}
+        >
+          {v.label}
+        </button>
+      ))}
+      <div className="flex-1" />
+      <button
+        type="button"
+        onClick={() => void reset()}
+        disabled={busy}
+        title="Neuen Chat beginnen (der jetzige bleibt im Verlauf)"
+        className="rounded-control px-2 py-1 text-ui-sm text-ink-muted hover:bg-chrome-700 hover:text-ink disabled:opacity-40"
+      >
+        + Neu
+      </button>
+    </div>
+  )
+
+  if (view !== 'chat') {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {header}
+        {view === 'history' ? <HistoryView /> : <MemoryView />}
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {header}
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-3">
         {messages.length === 0 && (
           <div className="flex flex-col gap-2 text-ui text-ink-muted">
@@ -146,6 +188,7 @@ export default function ClaudeChat(): JSX.Element {
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" /> Claude arbeitet …
             </div>
           )}
+          {notice && <div className="rounded-control border border-chrome-500 bg-chrome-700/60 p-2 text-ui-sm text-ink-muted">{notice}</div>}
           {error && <div className="rounded-control border border-danger/50 bg-danger/10 p-2 text-ui-sm text-[#f1b5b9]">{error}</div>}
         </div>
       </div>
@@ -165,14 +208,6 @@ export default function ClaudeChat(): JSX.Element {
           className="w-full resize-none rounded-control border border-chrome-600 bg-chrome-900 px-2.5 py-2 text-ui text-ink placeholder:text-chrome-500 focus:border-primary focus:outline-none"
         />
         <div className="mt-1.5 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void reset()}
-            title="Neues Gespräch beginnen"
-            className="rounded-control px-2 py-1 text-ui-sm text-ink-muted hover:bg-chrome-700 hover:text-ink"
-          >
-            Neuer Chat
-          </button>
           <div className="flex-1" />
           {busy ? (
             <button type="button" onClick={() => void stop()} className="inline-flex h-8 items-center gap-1.5 rounded-control border border-chrome-500 px-3 text-ui font-semibold text-ink hover:bg-chrome-700">

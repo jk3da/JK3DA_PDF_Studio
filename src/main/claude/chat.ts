@@ -11,6 +11,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { IPC, type ClaudeChatEvent, type ClaudeChatStartResult } from '../../shared/types'
 import { bridgeStatus } from './bridge'
+import { initClaudeMemory, memoryPrompt, PANEL_HEADER, PANEL_KEY } from './memory'
 
 const SYSTEM_PROMPT = `Du bist Claude im Seitenfenster von JK3DA PDF Studio, einem Offline-PDF-Editor. Der Nutzer sieht das Dokument direkt neben diesem Chat.
 Du hast ausschließlich die Tools des MCP-Servers "jk3da-pdf-studio" (Dokument lesen, Seiten ansehen, Formulare ausfüllen, Anmerkungen setzen, speichern). Kein Terminal, kein Dateisystem.
@@ -20,6 +21,12 @@ Speichere nur, wenn der Nutzer es möchte; ohne Pfad öffnet save_document den "
 
 let proc: ChildProcessWithoutNullStreams | null = null
 let sessionId: string | null = null
+/** Zuletzt gesendete Nutzerzeile — falls --resume scheitert, wird sie neu gesendet. */
+let pendingLine: string | null = null
+/** Läuft gerade ein Durchgang (zwischen Senden und "result")? */
+let busy = false
+/** Absichtlich beendete Prozesse: deren Ende ist kein Absturz (kommt oft erst, wenn schon der nächste läuft). */
+const stoppedProcs = new WeakSet<ChildProcessWithoutNullStreams>()
 let getWindow: () => BrowserWindow | null = () => null
 
 const panelDir = (): string => join(app.getPath('userData'), 'claude-panel')
@@ -62,12 +69,12 @@ async function start(): Promise<ClaudeChatStartResult> {
     mcpPath,
     JSON.stringify({
       mcpServers: {
-        'jk3da-pdf-studio': { type: 'http', url: st.url, headers: { Authorization: `Bearer ${st.token}` } }
+        'jk3da-pdf-studio': { type: 'http', url: st.url, headers: { Authorization: `Bearer ${st.token}`, [PANEL_HEADER]: PANEL_KEY } }
       }
     }),
     'utf8'
   )
-  await writeFile(promptPath, SYSTEM_PROMPT, 'utf8')
+  await writeFile(promptPath, SYSTEM_PROMPT + (await memoryPrompt()), 'utf8')
 
   const q = (s: string): string => (claude.shell ? `"${s}"` : s)
   const args = [
@@ -84,7 +91,8 @@ async function start(): Promise<ClaudeChatStartResult> {
     '--permission-mode', 'dontAsk',
     '--append-system-prompt-file', q(promptPath)
   ]
-  if (sessionId) args.push('--resume', sessionId)
+  const resumedFrom = sessionId
+  if (resumedFrom) args.push('--resume', resumedFrom)
 
   const env = { ...process.env }
   delete env['ELECTRON_RUN_AS_NODE']
@@ -100,6 +108,8 @@ async function start(): Promise<ClaudeChatStartResult> {
 
   let buf = ''
   let stderr = ''
+  let gotInit = false
+  let lostSession = false
   child.stdout.setEncoding('utf8')
   child.stdout.on('data', (chunk: string) => {
     buf += chunk
@@ -112,7 +122,15 @@ async function start(): Promise<ClaudeChatStartResult> {
         const msg = JSON.parse(line) as Record<string, unknown>
         if (msg['type'] === 'system' && msg['subtype'] === 'init' && typeof msg['session_id'] === 'string') {
           sessionId = msg['session_id']
+          gotInit = true
         }
+        // Alter Chat existiert bei Claude Code nicht mehr (z. B. nach dessen Aufräumen):
+        // nicht als Fehler zeigen, sondern frisch starten (siehe 'close').
+        if (resumedFrom && !gotInit && msg['type'] === 'result' && JSON.stringify(msg['errors'] ?? '').includes('No conversation found')) {
+          lostSession = true
+          continue
+        }
+        if (msg['type'] === 'result') busy = false
         emit({ kind: 'message', msg })
       } catch {
         /* keine JSON-Zeile — ignorieren */
@@ -126,6 +144,24 @@ async function start(): Promise<ClaudeChatStartResult> {
   child.on('error', (e) => emit({ kind: 'exit', code: -1, stderr: e.message }))
   child.on('close', (code) => {
     if (proc === child) proc = null
+    if (stoppedProcs.has(child)) {
+      emit({ kind: 'exit', code: code ?? -1, stderr: '', stopped: true })
+      return
+    }
+    if (!lostSession) busy = false
+    if (lostSession && sessionId === resumedFrom) {
+      sessionId = null
+      emit({
+        kind: 'notice',
+        text: 'Claude kennt diesen alten Chat nicht mehr — die Nachrichten bleiben sichtbar, Claude beginnt aber ohne Erinnerung daran.'
+      })
+      const line = pendingLine
+      void start().then((r) => {
+        if (r.ok && proc && line) proc.stdin.write(line + '\n')
+        else if (!r.ok) emit({ kind: 'exit', code: -1, stderr: r.error })
+      })
+      return
+    }
     emit({ kind: 'exit', code: code ?? -1, stderr })
   })
   return { ok: true }
@@ -135,6 +171,8 @@ function stop(): void {
   const p = proc
   proc = null
   if (!p) return
+  stoppedProcs.add(p)
+  busy = false
   try {
     // Windows: ganzen Prozessbaum beenden (Shim + Node/Claude).
     if (process.platform === 'win32' && p.pid) {
@@ -147,13 +185,25 @@ function stop(): void {
 
 export function initClaudeChat(windowGetter: () => BrowserWindow | null): void {
   getWindow = windowGetter
+  // Nutzer ändert Erinnerungen selbst: laufenden (ruhenden) Prozess beenden, damit die
+  // nächste Nachricht mit --resume und aktualisiertem System-Prompt startet.
+  initClaudeMemory(windowGetter, () => {
+    if (proc && !busy) stop()
+  })
 
   ipcMain.handle(IPC.claudeChatSend, async (_e, text: string): Promise<ClaudeChatStartResult> => {
     const r = await start()
     if (!r.ok || !proc) return r.ok ? { ok: false, error: 'start-failed' } : r
     const line = JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: String(text) }] } })
+    pendingLine = line
+    busy = true
     proc.stdin.write(line + '\n')
     return { ok: true }
+  })
+  // Alten Chat fortsetzen: laufenden Prozess beenden, nächste Nachricht startet mit --resume.
+  ipcMain.handle(IPC.claudeChatResume, (_e, id: string | null) => {
+    stop()
+    sessionId = typeof id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(id) ? id : null
   })
   // Stopp: Prozess beenden; das Gespräch wird beim nächsten Senden fortgesetzt (--resume).
   ipcMain.handle(IPC.claudeChatStop, () => stop())

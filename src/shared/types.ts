@@ -102,9 +102,51 @@ export type ClaudeWriteResult = { ok: true; path: string; name: string } | { ok:
 /** Claude-Seitenfenster: Ereignis aus dem headless Claude-Code-Prozess. */
 export type ClaudeChatEvent =
   | { kind: 'message'; msg: Record<string, unknown> }
-  | { kind: 'exit'; code: number; stderr: string }
+  /** stopped = absichtlich beendet (Stopp, Chatwechsel) — kein Fehler. */
+  | { kind: 'exit'; code: number; stderr: string; stopped?: boolean }
+  /** Hinweis aus dem Main-Prozess, z. B. „alter Chat bei Claude abgelaufen“. */
+  | { kind: 'notice'; text: string }
 
 export type ClaudeChatStartResult = { ok: true } | { ok: false; error: string }
+
+/** Ein Baustein einer Chat-Nachricht im Seitenfenster. */
+export type ChatBlock =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; id: string; title: string; status: 'running' | 'ok' | 'error' }
+
+export interface ChatMessage {
+  id: number
+  role: 'user' | 'assistant'
+  blocks: ChatBlock[]
+}
+
+/** Gespeicherter Chat (userData/claude-panel/chats/<id>.json). */
+export interface ChatHistoryEntry {
+  /** Eigene ID der App (bleibt gleich, auch wenn Claude eine neue Session-ID vergibt). */
+  id: string
+  /** Claude-Code-Session zum Fortsetzen (--resume); null = noch keine. */
+  sessionId: string | null
+  title: string
+  /** Name des Dokuments, das beim Start des Chats offen war. */
+  doc: string | null
+  created: number
+  updated: number
+  messages: ChatMessage[]
+}
+
+/** Persönliche Erinnerungen des Seitenfensters (userData/claude-panel/memory.json). */
+export interface ClaudeMemoryItem {
+  id: string
+  text: string
+  created: number
+}
+export interface ClaudeMemory {
+  /** Aus = Claude bekommt die Erinnerungen nicht und kann sich nichts merken. */
+  enabled: boolean
+  items: ClaudeMemoryItem[]
+}
+
+export type ChatHistorySummary = Omit<ChatHistoryEntry, 'messages' | 'sessionId'> & { count: number }
 
 /** IPC-Kanalnamen zentral, damit Main und Preload sich nicht vertippen. */
 export const IPC = {
@@ -139,6 +181,14 @@ export const IPC = {
   claudeChatReset: 'claudeChat:reset',
   claudeChatAvailable: 'claudeChat:available',
   claudeChatEvent: 'claudeChat:event',
+  claudeChatResume: 'claudeChat:resume',
+  claudeHistoryList: 'claudeHistory:list',
+  claudeHistoryLoad: 'claudeHistory:load',
+  claudeHistorySave: 'claudeHistory:save',
+  claudeHistoryDelete: 'claudeHistory:delete',
+  claudeMemoryGet: 'claudeMemory:get',
+  claudeMemorySet: 'claudeMemory:set',
+  claudeMemoryEvent: 'claudeMemory:event',
   ping: 'app:ping',
   getVersion: 'app:getVersion'
 } as const
