@@ -1,5 +1,5 @@
 ============================================================
- JK3DA PDF Studio 1.0
+ JK3DA PDF Studio 1.1
  Kostenloser PDF-Editor — komplett offline
 ============================================================
 
@@ -12,19 +12,26 @@ Ein vollwertiger PDF-Editor für Windows:
   • Seiten drehen, löschen, verschieben, zusammenführen, aufteilen
   • Formulare ausfüllen, Text schwärzen (echtes Schwärzen!),
     Wasserzeichen, Passwortschutz*, PDF aus Bildern u.v.m.
+  • NEU in 1.1: Claude-Steuerung (optional) — Claude kann Formulare
+    ausfüllen und Anmerkungen setzen, du siehst alles live
 
 Die App läuft zu 100 % offline: keine Cloud, kein Konto, keine
 Werbung, keine Telemetrie. Es werden keine Daten gesendet.
 
+Ausnahme nur, wenn DU es einschaltest: Werkzeuge → Claude-Steuerung
+erlaubt Claude (Claude Code / Claude Desktop) auf diesem PC, die App
+zu bedienen. Die App selbst bleibt offline, aber was Claude liest,
+geht an Claude. Standardmäßig ist das AUS.
+
 Welche Datei nehme ich?
 -----------------------
   Ordner "Installation":
-     JK3DA PDF Studio-1.0.0-Setup.exe
+     JK3DA PDF Studio-1.1.0-Setup.exe
      → Normale Installation. Danach findest du die App im Startmenü
        und kannst PDFs per Rechtsklick → "Öffnen mit" öffnen.
 
   Ordner "Portable":
-     JK3DA PDF Studio-1.0.0-Portable.exe
+     JK3DA PDF Studio-1.1.0-Portable.exe
      → Keine Installation nötig. Einfach doppelklicken — läuft auch
        vom USB-Stick. (Erster Start dauert einen Moment.)
 
