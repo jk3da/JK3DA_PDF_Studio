@@ -1,5 +1,6 @@
 import { Icon } from '../ui/icons'
 import { usePdfStore } from '../../lib/state/store'
+import ClaudeChat from './ClaudeChat'
 import { annotationBounds, moveAnnotation, type Annotation } from '../../lib/annotations/types'
 
 function meta(a: Annotation): { icon: string; label: string } {
@@ -30,20 +31,21 @@ export default function PropertiesPanel(): JSX.Element {
 
   const sel = annotations.find((a) => a.id === selectedId) ?? null
 
-  const tabs: { id: 'properties' | 'comments'; label: string; icon: string }[] = [
+  const tabs: { id: 'properties' | 'comments' | 'claude'; label: string; icon: string }[] = [
     { id: 'properties', label: 'Eigenschaften', icon: 'settings' },
-    { id: 'comments', label: 'Kommentare', icon: 'note' }
+    { id: 'comments', label: 'Kommentare', icon: 'note' },
+    { id: 'claude', label: 'Claude', icon: 'callout' }
   ]
 
   return (
-    <aside className="flex w-[296px] shrink-0 flex-col border-l border-chrome-600 bg-chrome-800">
+    <aside className={`flex ${rightTab === 'claude' ? 'w-[400px]' : 'w-[296px]'} shrink-0 flex-col border-l border-chrome-600 bg-chrome-800`}>
       <div className="flex h-[38px] items-center gap-0.5 border-b border-chrome-600 px-1.5">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setRightTab(t.id)}
-            className={`flex h-[37px] items-center gap-1.5 border-b-2 px-3 text-ui font-semibold ${
+            className={`flex h-[37px] items-center gap-1.5 border-b-2 px-2.5 text-ui font-semibold ${
               rightTab === t.id ? 'border-primary text-ink' : 'border-transparent text-ink-muted hover:text-ink'
             }`}
           >
@@ -58,6 +60,8 @@ export default function PropertiesPanel(): JSX.Element {
           {sel && <PropsForm sel={sel} update={updateAnnotation} />}
         </div>
       )}
+
+      {rightTab === 'claude' && <ClaudeChat />}
 
       {rightTab === 'comments' && (
         <div className="flex-1 overflow-y-auto p-3">

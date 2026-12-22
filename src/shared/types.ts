@@ -99,6 +99,13 @@ export interface ClaudeWriteRequest {
 }
 export type ClaudeWriteResult = { ok: true; path: string; name: string } | { ok: false; error: string }
 
+/** Claude-Seitenfenster: Ereignis aus dem headless Claude-Code-Prozess. */
+export type ClaudeChatEvent =
+  | { kind: 'message'; msg: Record<string, unknown> }
+  | { kind: 'exit'; code: number; stderr: string }
+
+export type ClaudeChatStartResult = { ok: true } | { ok: false; error: string }
+
 /** IPC-Kanalnamen zentral, damit Main und Preload sich nicht vertippen. */
 export const IPC = {
   openPdf: 'dialog:openPdf',
@@ -127,6 +134,11 @@ export const IPC = {
   claudeResponse: 'claude:response',
   claudeWritePdf: 'claude:writePdf',
   claudeReady: 'claude:ready',
+  claudeChatSend: 'claudeChat:send',
+  claudeChatStop: 'claudeChat:stop',
+  claudeChatReset: 'claudeChat:reset',
+  claudeChatAvailable: 'claudeChat:available',
+  claudeChatEvent: 'claudeChat:event',
   ping: 'app:ping',
   getVersion: 'app:getVersion'
 } as const

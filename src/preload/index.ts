@@ -16,7 +16,9 @@ import {
   type ClaudeToolRequest,
   type ClaudeToolResponse,
   type ClaudeWriteRequest,
-  type ClaudeWriteResult
+  type ClaudeWriteResult,
+  type ClaudeChatEvent,
+  type ClaudeChatStartResult
 } from '../shared/types'
 
 /**
@@ -98,6 +100,20 @@ const api = {
     },
     /** PDF direkt schreiben (nie das Original, nur bei aktiver Steuerung). */
     writePdf: (req: ClaudeWriteRequest): Promise<ClaudeWriteResult> => ipcRenderer.invoke(IPC.claudeWritePdf, req)
+  },
+  /** Claude-Seitenfenster (headless Claude Code). */
+  claudeChat: {
+    send: (text: string): Promise<ClaudeChatStartResult> => ipcRenderer.invoke(IPC.claudeChatSend, text),
+    stop: (): Promise<void> => ipcRenderer.invoke(IPC.claudeChatStop),
+    reset: (): Promise<void> => ipcRenderer.invoke(IPC.claudeChatReset),
+    available: (): Promise<boolean> => ipcRenderer.invoke(IPC.claudeChatAvailable),
+    onEvent: (cb: (e: ClaudeChatEvent) => void): (() => void) => {
+      const h = (_e: unknown, ev: ClaudeChatEvent): void => cb(ev)
+      ipcRenderer.on(IPC.claudeChatEvent, h)
+      return () => {
+        ipcRenderer.removeListener(IPC.claudeChatEvent, h)
+      }
+    }
   },
   /** Healthcheck-Roundtrip Renderer -> Main -> Renderer. */
   ping: (): Promise<string> => ipcRenderer.invoke(IPC.ping),
