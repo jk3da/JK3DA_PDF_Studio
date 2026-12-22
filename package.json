@@ -1,6 +1,6 @@
 {
   "name": "jk3da-pdf-studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Kostenloser PDF-Editor für Windows — komplett offline (Free offline PDF editor)",
   "author": "JK3DA",
   "license": "MIT",
@@ -21,7 +21,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "make-icon": "node scripts/make-icon.mjs",
-    "package:win": "electron-vite build && electron-builder --win"
+    "package:win": "electron-vite build && electron-builder --win",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.460.0",
