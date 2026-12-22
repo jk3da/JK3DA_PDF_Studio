@@ -64,6 +64,21 @@ export default function PdfCanvas(): JSX.Element {
     }
   }, [])
 
+  // Tab-Wechsel: zur zuletzt angesehenen Seite zurück, sobald das Dokument steht.
+  useEffect(() => {
+    if (!doc) return
+    const target = usePdfStore.getState().scrollToPage
+    if (!target) {
+      containerRef.current?.scrollTo({ top: 0 })
+      return
+    }
+    usePdfStore.getState().setScrollToPage(null)
+    requestAnimationFrame(() => {
+      if (usePdfStore.getState().layoutMode === 'single') usePdfStore.getState().setCurrentPage(target)
+      else document.getElementById(`pdf-page-${target}`)?.scrollIntoView({ block: 'start' })
+    })
+  }, [doc])
+
   // Strg+Mausrad zoomt; im Einzelseiten-Modus blättert das Rad an den Seitenrändern.
   const flipAtRef = useRef(0)
   useEffect(() => {

@@ -7,6 +7,7 @@ import ToolRail from './components/shell/ToolRail'
 import Sidebar from './components/Sidebar/Sidebar'
 import PdfCanvas from './components/PdfCanvas/PdfCanvas'
 import PropertiesPanel from './components/shell/PropertiesPanel'
+import TabBar, { requestCloseTab } from './components/shell/TabBar'
 import StatusBar from './components/StatusBar/StatusBar'
 import { usePdfStore, type ToolId } from './lib/state/store'
 import { moveAnnotation } from './lib/annotations/types'
@@ -90,10 +91,11 @@ export default function App(): JSX.Element {
   useEffect(() => connectClaudeChat(), [])
 
   // Dirty-Zustand an den Main-Prozess melden (Schließen-Schutz).
-  const dirty = usePdfStore((s) => s.dirty)
+  // Schließen-Schutz: ungespeichert in IRGENDEINEM Tab zählt.
+  const anyDirty = usePdfStore((s) => s.dirty || s.tabs.some((t) => t.id !== s.activeTabId && t.dirty))
   useEffect(() => {
-    window.jk3da.setDirtyFlag(dirty)
-  }, [dirty])
+    window.jk3da.setDirtyFlag(anyDirty)
+  }, [anyDirty])
 
   // Drag & Drop: PDF öffnet, Bilder werden zu einem neuen PDF.
   const handleDrop = useCallback(async (e: ReactDragEvent<HTMLDivElement>) => {
@@ -152,9 +154,15 @@ export default function App(): JSX.Element {
       if (ctrl && k === 'p') { e.preventDefault(); if (hasDocNow) void printDocument(); return }
       if (ctrl && k === 'w') {
         e.preventDefault()
-        if (hasDocNow && (!store.dirty || window.confirm('Ungespeicherte Änderungen verwerfen und Dokument schließen?'))) {
-          store.closeDocument()
-        }
+        if (store.activeTabId) requestCloseTab(store.activeTabId)
+        return
+      }
+      // Strg+Tab / Strg+Umschalt+Tab: zwischen Dokument-Tabs wechseln
+      if (ctrl && e.key === 'Tab' && store.tabs.length > 1) {
+        e.preventDefault()
+        const i = store.tabs.findIndex((t) => t.id === store.activeTabId)
+        const n = store.tabs.length
+        store.switchTab(store.tabs[(i + (e.shiftKey ? n - 1 : 1)) % n].id)
         return
       }
       if (ctrl && k === 'f') {
@@ -264,7 +272,9 @@ export default function App(): JSX.Element {
       <div className="flex min-h-0 flex-1">
         <ToolRail />
         <Sidebar />
-        <main className="relative min-w-0 flex-1 bg-canvas">
+        <div className="flex min-w-0 flex-1 flex-col">
+        <TabBar onOpen={handleOpen} />
+        <main className="relative min-h-0 flex-1 bg-canvas">
           {hasDoc ? (
             <PdfCanvas />
           ) : (
@@ -326,6 +336,7 @@ export default function App(): JSX.Element {
             </div>
           )}
         </main>
+        </div>
         <PropertiesPanel />
       </div>
 

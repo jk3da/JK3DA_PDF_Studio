@@ -19,6 +19,8 @@ export const CLAUDE_INSTRUCTIONS = `You are controlling JK3DA PDF Studio, an off
 
 Coordinates: all x/y/w/h are PDF points (1/72 inch) with the origin at the TOP-LEFT of the page, y growing downward, at zoom 1. A4 is about 595 x 842 pt. get_page_text(positions=true) and list_form_fields return positions in the same system, so you can place annotations right next to labels.
 
+The app has tabs; all tools act on the ACTIVE document. Use list_documents / switch_document to work with other open PDFs.
+
 Typical workflow:
 1. get_document_info
 2. list_form_fields - if the PDF has real form fields, fill them with fill_form_fields (preferred).
@@ -41,14 +43,32 @@ export const CLAUDE_TOOLS: ClaudeToolDef[] = [
     name: 'open_document',
     title: 'PDF öffnen',
     description:
-      'Opens a PDF from an absolute file path in the app. Fails if the current document has unsaved changes, unless discard_changes is true.',
+      'Opens a PDF from an absolute file path in a new tab (or switches to its tab if it is already open). Other open documents and their unsaved changes stay untouched.',
     inputSchema: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Absolute path to a .pdf file.' },
-        discard_changes: { type: 'boolean', description: 'Discard unsaved changes of the current document.' }
+        path: { type: 'string', description: 'Absolute path to a .pdf file.' }
       },
       required: ['path']
+    }
+  },
+  {
+    name: 'list_documents',
+    title: 'Offene Dokumente',
+    description: 'Lists all documents open in tabs: id, name, path, whether it is the active one, unsaved changes. All other tools work on the active document.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: 'switch_document',
+    title: 'Dokument wechseln',
+    description: 'Makes another open document (tab) the active one, by id from list_documents or by (part of) its file name.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        name: { type: 'string', description: 'File name or a unique part of it.' }
+      }
     }
   },
   {

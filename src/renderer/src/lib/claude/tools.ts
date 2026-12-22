@@ -105,15 +105,37 @@ async function getDocumentInfo(): Promise<Result> {
 async function openDocument(args: Args): Promise<Result> {
   const path = String(args['path'] ?? '')
   if (!path) throw new ToolError('Missing "path".')
-  if (store().dirty && args['discard_changes'] !== true) {
-    throw new ToolError('The current document has unsaved changes. Save it first or pass discard_changes=true.')
-  }
   const f = await window.jk3da.openPdfPath(path)
   if (!f) throw new ToolError(`Could not open "${path}".`)
   store().setDocument(f.bytes, f.name, f.path)
   addRecent(f.path, f.name)
   const doc = await pdfDoc(f.bytes)
-  return text(`Opened ${f.name} (${doc.numPages} pages).`)
+  return text(`Opened ${f.name} (${doc.numPages} pages) in its own tab.`)
+}
+
+function listDocuments(): Result {
+  const s = store()
+  return json(
+    s.tabs.map((t) => {
+      const active = t.id === s.activeTabId
+      return { id: t.id, name: active ? s.name : t.name, path: active ? s.path : t.path, active, unsavedChanges: active ? s.dirty : t.dirty }
+    })
+  )
+}
+
+async function switchDocument(args: Args): Promise<Result> {
+  const s = store()
+  const names = (t: { id: string; name: string | null }): string => ((t.id === s.activeTabId ? s.name : t.name) ?? '').toLowerCase()
+  let id = typeof args['id'] === 'string' ? args['id'] : ''
+  if (!id && typeof args['name'] === 'string') {
+    const q = args['name'].toLowerCase()
+    const hits = s.tabs.filter((t) => names(t).includes(q))
+    if (hits.length !== 1) throw new ToolError(hits.length ? `"${args['name']}" matches ${hits.length} tabs — use the id.` : `No open document matches "${args['name']}".`)
+    id = hits[0].id
+  }
+  if (!s.tabs.some((t) => t.id === id)) throw new ToolError('Unknown document id. Use list_documents.')
+  s.switchTab(id)
+  return text(`Active document: ${store().name}`)
 }
 
 async function getPageText(args: Args): Promise<Result> {
@@ -386,6 +408,8 @@ async function saveDocument(args: Args): Promise<Result> {
 const TOOLS: Record<string, (a: Args) => Promise<Result> | Result> = {
   get_document_info: getDocumentInfo,
   open_document: openDocument,
+  list_documents: listDocuments,
+  switch_document: switchDocument,
   get_page_text: getPageText,
   render_page: renderPage,
   list_form_fields: listFormFields,
