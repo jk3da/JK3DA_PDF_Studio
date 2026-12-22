@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../ui/icons'
 import { usePdfStore } from '../../lib/state/store'
+import { useClaudeStore } from '../../lib/claude/state'
 
 function mm(pt: number): number {
   return Math.round((pt / 72) * 25.4)
@@ -14,6 +15,9 @@ export default function StatusBar(): JSX.Element {
   const hasDoc = usePdfStore((s) => s.bytes !== null)
   const dirty = usePdfStore((s) => s.dirty)
   const pageSize = usePdfStore((s) => s.pageSize)
+  const setModal = usePdfStore((s) => s.setModal)
+  const claudeOn = useClaudeStore((s) => s.status?.running === true)
+  const claudeBusy = useClaudeStore((s) => s.busyTool)
 
   const [version, setVersion] = useState('')
   useEffect(() => {
@@ -33,6 +37,17 @@ export default function StatusBar(): JSX.Element {
 
       <div className="flex-1" />
 
+      {claudeOn && (
+        <button
+          type="button"
+          onClick={() => setModal('claude')}
+          title={claudeBusy ? `Claude arbeitet: ${claudeBusy}` : 'Claude-Steuerung aktiv — klicken für Einstellungen'}
+          className="flex items-center gap-1.5 rounded px-1.5 text-[#c8ccd2] hover:bg-chrome-700"
+        >
+          <span className={`h-2 w-2 rounded-full bg-success ${claudeBusy ? 'animate-ping' : ''}`} />
+          {claudeBusy ? `Claude: ${claudeBusy}` : 'Claude-Steuerung'}
+        </button>
+      )}
       {dirty && (
         <span className="flex items-center gap-1.5 text-warning"><Icon name="dirty-indicator" size={9} />Nicht gespeicherte Änderungen</span>
       )}

@@ -58,6 +58,47 @@ export interface OcrRequest {
 }
 export type OcrResult = { ok: true; pages: Uint8Array[] } | { ok: false; error: string }
 
+/** Zustand der Claude-Steuerung (lokaler MCP-Server, nur 127.0.0.1). */
+export interface ClaudeBridgeStatus {
+  enabled: boolean
+  running: boolean
+  port: number
+  token: string
+  /** MCP-Endpunkt, z. B. http://127.0.0.1:47821/mcp */
+  url: string
+  error?: string
+  /** stdio-Brücke für Claude Desktop (Pfad zum Skript) + Programm, das sie startet. */
+  stdioScript: string
+  execPath: string
+}
+
+/** Ein Tool-Aufruf von Claude, den der Main-Prozess an den Renderer gibt. */
+export interface ClaudeToolRequest {
+  id: number
+  tool: string
+  args: Record<string, unknown>
+}
+
+export type ClaudeToolContent =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string }
+
+export interface ClaudeToolResponse {
+  id: number
+  content: ClaudeToolContent[]
+  isError?: boolean
+}
+
+/** Direktes Schreiben einer PDF durch Claude (ohne Dialog, mit Schutzregeln). */
+export interface ClaudeWriteRequest {
+  path: string
+  bytes: Uint8Array
+  overwrite: boolean
+  /** Pfad des ursprünglich geöffneten Dokuments — wird nie überschrieben. */
+  originalPath: string | null
+}
+export type ClaudeWriteResult = { ok: true; path: string; name: string } | { ok: false; error: string }
+
 /** IPC-Kanalnamen zentral, damit Main und Preload sich nicht vertippen. */
 export const IPC = {
   openPdf: 'dialog:openPdf',
@@ -78,6 +119,14 @@ export const IPC = {
   winClose: 'win:close',
   winIsMaximized: 'win:isMaximized',
   toggleFullscreen: 'win:toggleFullscreen',
+  claudeGetStatus: 'claude:getStatus',
+  claudeSetEnabled: 'claude:setEnabled',
+  claudeRegenerateToken: 'claude:regenerateToken',
+  claudeStatusEvent: 'claude:status',
+  claudeRequest: 'claude:request',
+  claudeResponse: 'claude:response',
+  claudeWritePdf: 'claude:writePdf',
+  claudeReady: 'claude:ready',
   ping: 'app:ping',
   getVersion: 'app:getVersion'
 } as const

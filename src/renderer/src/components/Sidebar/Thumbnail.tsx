@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { pdfjs } from '../../lib/pdf/pdfjs'
 
 interface Props {
   pdf: PDFDocumentProxy
@@ -58,6 +59,7 @@ export default function Thumbnail({ pdf, pageNumber, width }: Props): JSX.Elemen
       const task = page.render({
         canvasContext: ctx,
         viewport: vp,
+        annotationMode: pdfjs.AnnotationMode.ENABLE,
         transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
       }) as unknown as CancelableRender
       renderRef.current = task
