@@ -26,7 +26,8 @@ export async function runOcr(lang: string): Promise<void> {
       if (!ctx) continue
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
-      await page.render({ canvasContext: ctx, viewport: vp }).promise
+      // ENABLE: Formularfelder samt Werten mitzeichnen (Default ENABLE_FORMS lässt sie weg).
+      await page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise
       images.push({ bytes: dataUrlToBytes(canvas.toDataURL('image/png')) })
       store.setStatus(`OCR: Seite ${i}/${doc.numPages} gerendert …`)
     }

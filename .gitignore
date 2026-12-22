@@ -7,3 +7,8 @@ release/
 .DS_Store
 Thumbs.db
 .vite/
+
+# Native Sidecars (per Skript geholt, z. B. npm run fetch-qpdf) — nicht ins Repo
+resources/bin/win/*
+!resources/bin/win/.gitkeep
+!resources/bin/win/BINARIES.md

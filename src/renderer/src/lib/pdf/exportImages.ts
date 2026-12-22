@@ -27,7 +27,8 @@ export async function exportToImages(format: 'png' | 'jpeg', scale = 2): Promise
         ctx.fillStyle = '#ffffff'
         ctx.fillRect(0, 0, canvas.width, canvas.height)
       }
-      await page.render({ canvasContext: ctx, viewport: vp }).promise
+      // ENABLE: Formularfelder samt Werten mitzeichnen (Default ENABLE_FORMS lässt sie weg).
+      await page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise
       const url = canvas.toDataURL(format === 'png' ? 'image/png' : 'image/jpeg', 0.9)
       files.push({ name: `${base}-Seite-${String(i).padStart(3, '0')}.${ext}`, bytes: dataUrlToBytes(url) })
     }

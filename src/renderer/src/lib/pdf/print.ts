@@ -26,7 +26,8 @@ export async function printDocument(): Promise<void> {
       if (!ctx) continue
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
-      await page.render({ canvasContext: ctx, viewport: vp }).promise
+      // ENABLE: Formularfelder samt Werten mitzeichnen (Default ENABLE_FORMS lässt sie weg).
+      await page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjs.AnnotationMode.ENABLE }).promise
       imgs.push(canvas.toDataURL('image/jpeg', 0.92))
       store.setStatus(`Bereite Druck vor … Seite ${i}/${doc.numPages}`)
     }
