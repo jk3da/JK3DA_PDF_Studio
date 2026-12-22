@@ -22,6 +22,7 @@ import FormsModal from './components/modals/FormsModal'
 import SecurityModal from './components/modals/SecurityModal'
 import ClaudeModal from './components/modals/ClaudeModal'
 import { connectClaudeBridge } from './lib/claude/tools'
+import { connectClaudeChat } from './lib/claude/chat'
 
 // Werkzeug-Schnelltasten (Acrobat-Stil, an deutsche Labels angelehnt).
 const TOOL_KEYS: Record<string, ToolId> = {
@@ -86,6 +87,7 @@ export default function App(): JSX.Element {
 
   // Claude-Steuerung: Tool-Aufrufe aus dem lokalen MCP-Server annehmen.
   useEffect(() => connectClaudeBridge(), [])
+  useEffect(() => connectClaudeChat(), [])
 
   // Dirty-Zustand an den Main-Prozess melden (Schließen-Schutz).
   const dirty = usePdfStore((s) => s.dirty)

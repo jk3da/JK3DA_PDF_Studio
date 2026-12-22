@@ -30,7 +30,7 @@ export type ToolId =
   | 'stamp'
 
 export type LeftTab = 'thumbnails' | 'bookmarks' | 'outline'
-export type RightTab = 'properties' | 'comments'
+export type RightTab = 'properties' | 'comments' | 'claude'
 export type LayoutMode = 'single' | 'continuous' | 'spread'
 
 export const MIN_ZOOM = 0.25

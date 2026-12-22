@@ -19,6 +19,7 @@ import {
 } from '../shared/types'
 import { toolAvailable, runBinary } from './sidecars'
 import { initClaudeBridge, shutdownClaudeBridge } from './claude/bridge'
+import { initClaudeChat, shutdownClaudeChat } from './claude/chat'
 
 const isDev = !!process.env['ELECTRON_RENDERER_URL']
 
@@ -363,6 +364,7 @@ if (!gotLock) {
     createWindow()
     // Claude-Steuerung (lokaler MCP-Server) — nur aktiv, wenn eingeschaltet.
     void initClaudeBridge(() => mainWindow)
+    initClaudeChat(() => mainWindow)
 
     // "Öffnen mit" / Doppelklick: Pfad aus den Startargumenten laden.
     const startupPdf = pdfArgFrom(process.argv)
@@ -378,6 +380,7 @@ if (!gotLock) {
 }
 
 app.on('will-quit', () => {
+  shutdownClaudeChat()
   void shutdownClaudeBridge()
 })
 

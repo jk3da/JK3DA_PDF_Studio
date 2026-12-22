@@ -16,6 +16,8 @@ const LAYOUTS: { id: LayoutMode; label: string; icon: string }[] = [
 
 export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Element {
   const hasDoc = usePdfStore((s) => s.bytes !== null)
+  const rightTab = usePdfStore((s) => s.rightTab)
+  const setRightTab = usePdfStore((s) => s.setRightTab)
   const zoom = usePdfStore((s) => s.zoom)
   const zoomIn = usePdfStore((s) => s.zoomIn)
   const zoomOut = usePdfStore((s) => s.zoomOut)
@@ -140,6 +142,15 @@ export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Elem
       </div>
       <button type="button" onClick={() => void window.jk3da.toggleFullscreen()} title="Vollbild" className={iconBtn}>
         <Icon name="fullscreen" />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setRightTab(rightTab === 'claude' ? 'properties' : 'claude')}
+        title="Claude im Seitenfenster"
+        className={`inline-flex h-8 items-center gap-1.5 rounded-control px-2.5 text-ui font-semibold ${rightTab === 'claude' ? 'bg-chrome-600 text-ink' : 'text-ink-muted hover:bg-chrome-700 hover:text-ink'}`}
+      >
+        <Icon name="callout" size={16} /> Claude
       </button>
 
       <Divider />
