@@ -5,7 +5,7 @@ import type { Annotation } from '../annotations/types'
 const rect = (id: string): Annotation => ({ id, page: 1, type: 'rect', x: 0, y: 0, w: 10, h: 10, color: '#000', strokeWidth: 2 })
 
 beforeEach(() => {
-  usePdfStore.getState().closeDocument()
+  usePdfStore.getState().closeAllTabs()
   usePdfStore.setState({ annotations: [], past: [], future: [], selectedId: null })
 })
 
@@ -96,5 +96,70 @@ describe('store: zoom + document', () => {
     expect(usePdfStore.getState().currentOpacity).toBe(1)
     usePdfStore.getState().setCurrentOpacity(-1)
     expect(usePdfStore.getState().currentOpacity).toBe(0)
+  })
+})
+
+describe('store: tabs', () => {
+  const b = (n: number): Uint8Array => new Uint8Array([n])
+
+  it('opens each document in its own tab and keeps annotations per tab', () => {
+    const st = usePdfStore.getState
+    st().setDocument(b(1), 'a.pdf', 'C:/a.pdf')
+    st().addAnnotation(rect('in-a'))
+    const tabA = st().activeTabId!
+    st().setDocument(b(2), 'b.pdf', 'C:/b.pdf')
+    expect(st().tabs).toHaveLength(2)
+    expect(st().name).toBe('b.pdf')
+    expect(st().annotations).toHaveLength(0)
+    st().switchTab(tabA)
+    expect(st().name).toBe('a.pdf')
+    expect(st().annotations.map((a) => a.id)).toEqual(['in-a'])
+    expect(st().dirty).toBe(true)
+    // Undo-Verlauf reist mit
+    st().undo()
+    expect(st().annotations).toHaveLength(0)
+  })
+
+  it('switches to an already open file instead of opening it twice', () => {
+    const st = usePdfStore.getState
+    st().setDocument(b(1), 'a.pdf', 'C:/a.pdf')
+    const tabA = st().activeTabId
+    st().setDocument(b(2), 'b.pdf', 'C:/b.pdf')
+    st().setDocument(b(1), 'a.pdf', 'C:/a.pdf')
+    expect(st().tabs).toHaveLength(2)
+    expect(st().activeTabId).toBe(tabA)
+  })
+
+  it('replaces an untouched welcome tab', () => {
+    const st = usePdfStore.getState
+    st().setDocument(b(0), 'Willkommen.pdf')
+    st().setDocument(b(1), 'a.pdf', 'C:/a.pdf')
+    expect(st().tabs).toHaveLength(1)
+    expect(st().name).toBe('a.pdf')
+  })
+
+  it('closing the active tab activates a neighbour; last close empties', () => {
+    const st = usePdfStore.getState
+    st().setDocument(b(1), 'a.pdf', 'C:/a.pdf')
+    st().setDocument(b(2), 'b.pdf', 'C:/b.pdf')
+    st().setDocument(b(3), 'c.pdf', 'C:/c.pdf')
+    const tabB = st().tabs[1].id
+    st().switchTab(tabB)
+    st().closeTab(tabB)
+    expect(st().name).toBe('c.pdf')
+    st().closeDocument()
+    expect(st().name).toBe('a.pdf')
+    st().closeDocument()
+    expect(st().bytes).toBeNull()
+    expect(st().tabs).toHaveLength(0)
+  })
+
+  it('anyDirty sees unsaved changes in background tabs', () => {
+    const st = usePdfStore.getState
+    st().setDocument(b(1), 'a.pdf', 'C:/a.pdf')
+    st().addAnnotation(rect('x'))
+    st().setDocument(b(2), 'b.pdf', 'C:/b.pdf')
+    expect(st().dirty).toBe(false)
+    expect(st().anyDirty()).toBe(true)
   })
 })

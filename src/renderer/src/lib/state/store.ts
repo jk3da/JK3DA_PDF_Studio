@@ -47,7 +47,29 @@ const genId = (): string =>
     ? crypto.randomUUID()
     : `a-${Date.now()}-${Math.round(Math.random() * 1e6)}`
 
+/** Zustand eines Dokument-Tabs (für inaktive Tabs als Schnappschuss gehalten). */
+export interface DocTab {
+  id: string
+  bytes: Uint8Array
+  name: string | null
+  path: string | null
+  numPages: number
+  currentPage: number
+  zoom: number
+  annotations: Annotation[]
+  selectedId: string | null
+  past: Annotation[][]
+  future: Annotation[][]
+  dirty: boolean
+  pageSize: { w: number; h: number } | null
+}
+
 interface PdfState {
+  /** Offene Dokument-Tabs. Der aktive Tab lebt in den Feldern unten; sein Eintrag hier ist veraltet. */
+  tabs: DocTab[]
+  activeTabId: string | null
+  /** Nach Tab-Wechsel zu dieser Seite scrollen, sobald das Dokument geladen ist. */
+  scrollToPage: number | null
   bytes: Uint8Array | null
   name: string | null
   path: string | null
@@ -88,7 +110,15 @@ interface PdfState {
   /** Textauswahl-Modus (Text-Layer interaktiv, Annotationen passiv). */
   textSelect: boolean
 
+  /** Öffnet ein Dokument in einem NEUEN Tab (oder wechselt zum Tab mit demselben Pfad). */
   setDocument: (bytes: Uint8Array, name: string, path?: string | null) => void
+  switchTab: (id: string) => void
+  /** Schließt einen Tab (ohne Rückfrage — die macht die UI). */
+  closeTab: (id: string) => void
+  closeAllTabs: () => void
+  /** Gibt es in irgendeinem Tab ungespeicherte Änderungen? */
+  anyDirty: () => boolean
+  setScrollToPage: (n: number | null) => void
   replaceBytes: (bytes: Uint8Array, name?: string, path?: string | null) => void
   /** Bytes ersetzen, aber Annotationen/History behalten (z. B. Metadaten). */
   patchBytes: (bytes: Uint8Array) => void
@@ -134,7 +164,73 @@ interface PdfState {
   setTextSelect: (v: boolean) => void
 }
 
+// ---- Tab-Helfer
+
+const EMPTY_DOC = {
+  bytes: null,
+  name: null,
+  path: null,
+  doc: null,
+  numPages: 0,
+  currentPage: 1,
+  annotations: [] as Annotation[],
+  selectedId: null,
+  past: [] as Annotation[][],
+  future: [] as Annotation[][],
+  dirty: false,
+  pageSize: null,
+  pending: null,
+  scrollToPage: null
+}
+
+function freshTab(bytes: Uint8Array, name: string | null, path: string | null): DocTab {
+  return { id: genId(), bytes, name, path, numPages: 0, currentPage: 1, zoom: 1, annotations: [], selectedId: null, past: [], future: [], dirty: false, pageSize: null }
+}
+
+/** Aktiven Tab aus den Live-Feldern einfrieren. */
+function snapshot(s: PdfState): DocTab {
+  return {
+    id: s.activeTabId as string,
+    bytes: s.bytes as Uint8Array,
+    name: s.name,
+    path: s.path,
+    numPages: s.numPages,
+    currentPage: s.currentPage,
+    zoom: s.zoom,
+    annotations: s.annotations,
+    selectedId: s.selectedId,
+    past: s.past,
+    future: s.future,
+    dirty: s.dirty,
+    pageSize: s.pageSize
+  }
+}
+
+function tabFields(t: DocTab): Partial<PdfState> {
+  const { id: _id, ...rest } = t
+  void _id
+  return rest
+}
+
+/** Zu einem Tab wechseln: aktuellen einfrieren, Ziel in die Live-Felder laden. */
+function loadTab(s: PdfState, id: string): Partial<PdfState> {
+  const target = s.tabs.find((t) => t.id === id)
+  if (!target) return {}
+  const tabs = s.activeTabId && s.bytes ? s.tabs.map((t) => (t.id === s.activeTabId ? snapshot(s) : t)) : s.tabs
+  return {
+    ...tabFields(target),
+    tabs,
+    activeTabId: id,
+    doc: null,
+    pending: null,
+    scrollToPage: target.currentPage > 1 ? target.currentPage : null
+  }
+}
+
 export const usePdfStore = create<PdfState>((set, get) => ({
+  tabs: [],
+  activeTabId: null,
+  scrollToPage: null,
   bytes: null,
   name: null,
   path: null,
@@ -167,19 +263,38 @@ export const usePdfStore = create<PdfState>((set, get) => ({
   textSelect: false,
 
   setDocument: (bytes, name, path = null) =>
-    set({
-      bytes,
-      name,
-      path,
-      doc: null,
-      numPages: 0,
-      currentPage: 1,
-      annotations: [],
-      selectedId: null,
-      past: [],
-      future: [],
-      dirty: false
+    set((s) => {
+      // Gleiche Datei schon offen? Dann nur dorthin wechseln.
+      if (path) {
+        if (s.activeTabId && s.path === path) return s
+        const hit = s.tabs.find((t) => t.path === path && t.id !== s.activeTabId)
+        if (hit) return loadTab(s, hit.id)
+      }
+      const tab = freshTab(bytes, name, path)
+      // Unberührter Willkommens-Tab wird ersetzt statt daneben stehen zu bleiben.
+      const replaceWelcome =
+        s.activeTabId !== null && s.path === null && s.name === 'Willkommen.pdf' && !s.dirty && s.annotations.length === 0
+      const kept = s.activeTabId && s.bytes ? s.tabs.map((t) => (t.id === s.activeTabId ? snapshot(s) : t)) : s.tabs
+      const tabs = replaceWelcome ? kept.map((t) => (t.id === s.activeTabId ? tab : t)) : [...kept, tab]
+      return { ...tabFields(tab), tabs, activeTabId: tab.id, doc: null, pending: null, scrollToPage: null }
     }),
+  switchTab: (id) => set((s) => (id === s.activeTabId ? s : loadTab(s, id))),
+  closeTab: (id) =>
+    set((s) => {
+      const idx = s.tabs.findIndex((t) => t.id === id)
+      if (idx < 0) return s
+      const tabs = s.tabs.filter((t) => t.id !== id)
+      if (id !== s.activeTabId) return { tabs }
+      const next = tabs[idx] ?? tabs[idx - 1]
+      if (!next) return { ...EMPTY_DOC, tabs: [], activeTabId: null, status: 'Bereit' }
+      return { ...tabFields(next), tabs, activeTabId: next.id, doc: null, pending: null, scrollToPage: next.currentPage > 1 ? next.currentPage : null }
+    }),
+  closeAllTabs: () => set({ ...EMPTY_DOC, tabs: [], activeTabId: null, status: 'Bereit' }),
+  anyDirty: () => {
+    const s = get()
+    return s.dirty || s.tabs.some((t) => t.id !== s.activeTabId && t.dirty)
+  },
+  setScrollToPage: (n) => set({ scrollToPage: n }),
   // Ersetzt nur die Bytes (z. B. nach einer Seiten-Operation), behält den Kontext.
   replaceBytes: (bytes, name, path) =>
     set((s) => ({
@@ -194,21 +309,11 @@ export const usePdfStore = create<PdfState>((set, get) => ({
       dirty: false
     })),
   patchBytes: (bytes) => set({ bytes, doc: null, dirty: true }),
-  closeDocument: () =>
-    set({
-      bytes: null,
-      name: null,
-      path: null,
-      doc: null,
-      numPages: 0,
-      currentPage: 1,
-      annotations: [],
-      selectedId: null,
-      past: [],
-      future: [],
-      status: 'Bereit',
-      dirty: false
-    }),
+  closeDocument: () => {
+    const id = get().activeTabId
+    if (id) get().closeTab(id)
+    else set({ ...EMPTY_DOC, status: 'Bereit' })
+  },
   setDoc: (doc) => set({ doc }),
   setNumPages: (n) => set({ numPages: n }),
   setCurrentPage: (n) => set({ currentPage: n }),
