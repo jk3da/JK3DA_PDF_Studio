@@ -10,6 +10,7 @@ export type ModalId =
   | 'watermark'
   | 'headerFooter'
   | 'shortcuts'
+  | 'claude'
 
 export type ToolId =
   | 'select'

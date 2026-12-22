@@ -17,6 +17,11 @@ extraResources:
     to: bin
     filter:
       - '**/*'
+  # stdio-Brücke für Claude Desktop (Claude-Steuerung).
+  - from: resources/claude
+    to: claude
+    filter:
+      - '**/*'
 
 win:
   target:

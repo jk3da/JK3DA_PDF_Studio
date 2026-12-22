@@ -18,6 +18,7 @@ import {
   type OcrResult
 } from '../shared/types'
 import { toolAvailable, runBinary } from './sidecars'
+import { initClaudeBridge, shutdownClaudeBridge } from './claude/bridge'
 
 const isDev = !!process.env['ELECTRON_RENDERER_URL']
 
@@ -360,6 +361,8 @@ if (!gotLock) {
   app.whenReady().then(() => {
     registerIpc()
     createWindow()
+    // Claude-Steuerung (lokaler MCP-Server) — nur aktiv, wenn eingeschaltet.
+    void initClaudeBridge(() => mainWindow)
 
     // "Öffnen mit" / Doppelklick: Pfad aus den Startargumenten laden.
     const startupPdf = pdfArgFrom(process.argv)
@@ -373,6 +376,10 @@ if (!gotLock) {
     })
   })
 }
+
+app.on('will-quit', () => {
+  void shutdownClaudeBridge()
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

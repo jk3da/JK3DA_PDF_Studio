@@ -47,6 +47,9 @@ export default function PdfPage({ pdf, pageNumber, zoom }: Props): JSX.Element {
       const task = page.render({
         canvasContext: ctx,
         viewport,
+        // Formularfelder (inkl. ausgefüllter Werte) mit auf den Canvas zeichnen —
+        // der Default ENABLE_FORMS lässt sie weg (erwartet einen HTML-Formular-Layer).
+        annotationMode: pdfjs.AnnotationMode.ENABLE,
         transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
       }) as unknown as CancelableRender
       renderRef.current = task

@@ -129,7 +129,9 @@ export default function TitleBar({ onOpen }: { onOpen: () => void }): JSX.Elemen
         { label: 'Komprimieren – E-Book (nativ)', icon: 'compress', onClick: () => void compressDocument('ebook'), disabled: dis },
         { label: 'Komprimieren – Bildschirm (nativ)', icon: 'compress', onClick: () => void compressDocument('screen'), disabled: dis },
         { label: 'OCR – Deutsch (nativ)', icon: 'ocr', onClick: () => void runOcr('deu'), disabled: dis },
-        { label: 'OCR – Englisch (nativ)', icon: 'ocr', onClick: () => void runOcr('eng'), disabled: dis }
+        { label: 'OCR – Englisch (nativ)', icon: 'ocr', onClick: () => void runOcr('eng'), disabled: dis },
+        { divider: true },
+        { label: 'Claude-Steuerung…', icon: 'link', onClick: () => s().setModal('claude') }
       ]
     },
     {

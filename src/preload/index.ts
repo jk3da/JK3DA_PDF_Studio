@@ -11,7 +11,12 @@ import {
   type CompressResult,
   type OfficeResult,
   type OcrRequest,
-  type OcrResult
+  type OcrResult,
+  type ClaudeBridgeStatus,
+  type ClaudeToolRequest,
+  type ClaudeToolResponse,
+  type ClaudeWriteRequest,
+  type ClaudeWriteResult
 } from '../shared/types'
 
 /**
@@ -64,6 +69,36 @@ const api = {
   winClose: (): Promise<void> => ipcRenderer.invoke(IPC.winClose),
   winIsMaximized: (): Promise<boolean> => ipcRenderer.invoke(IPC.winIsMaximized),
   toggleFullscreen: (): Promise<boolean> => ipcRenderer.invoke(IPC.toggleFullscreen),
+  /** Claude-Steuerung (lokaler MCP-Server). */
+  claude: {
+    getStatus: (): Promise<ClaudeBridgeStatus> => ipcRenderer.invoke(IPC.claudeGetStatus),
+    setEnabled: (on: boolean): Promise<ClaudeBridgeStatus> => ipcRenderer.invoke(IPC.claudeSetEnabled, on),
+    regenerateToken: (): Promise<ClaudeBridgeStatus> => ipcRenderer.invoke(IPC.claudeRegenerateToken),
+    onStatus: (cb: (s: ClaudeBridgeStatus) => void): (() => void) => {
+      const h = (_e: unknown, st: ClaudeBridgeStatus): void => cb(st)
+      ipcRenderer.on(IPC.claudeStatusEvent, h)
+      return () => {
+        ipcRenderer.removeListener(IPC.claudeStatusEvent, h)
+      }
+    },
+    /** Tool-Aufrufe von Claude empfangen. */
+    onRequest: (cb: (r: ClaudeToolRequest) => void): (() => void) => {
+      const h = (_e: unknown, r: ClaudeToolRequest): void => cb(r)
+      ipcRenderer.on(IPC.claudeRequest, h)
+      return () => {
+        ipcRenderer.removeListener(IPC.claudeRequest, h)
+      }
+    },
+    /** Renderer ist bereit, Tool-Aufrufe anzunehmen. */
+    ready: (): void => {
+      ipcRenderer.send(IPC.claudeReady)
+    },
+    respond: (r: ClaudeToolResponse): void => {
+      ipcRenderer.send(IPC.claudeResponse, r)
+    },
+    /** PDF direkt schreiben (nie das Original, nur bei aktiver Steuerung). */
+    writePdf: (req: ClaudeWriteRequest): Promise<ClaudeWriteResult> => ipcRenderer.invoke(IPC.claudeWritePdf, req)
+  },
   /** Healthcheck-Roundtrip Renderer -> Main -> Renderer. */
   ping: (): Promise<string> => ipcRenderer.invoke(IPC.ping),
   /** App-Version aus dem Main-Prozess. */
