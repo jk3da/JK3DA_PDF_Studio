@@ -218,3 +218,27 @@ export const CLAUDE_TOOLS: ClaudeToolDef[] = [
     }
   }
 ]
+
+/**
+ * Nur für das eingebaute Seitenfenster (nicht für externe Clients wie Claude
+ * Desktop): persönliche Erinnerungen des Nutzers, lokal in seinem Windows-Profil.
+ */
+export const PANEL_TOOLS: ClaudeToolDef[] = [
+  {
+    name: 'remember',
+    title: 'Merken',
+    description:
+      'Saves a short note about the user for future chats (e.g. name, address, preferred formats). Only call this when the user asked you to remember something or agreed when you offered. Never store passwords, PINs, TANs or similar secrets. One fact per call, max 500 characters.',
+    inputSchema: {
+      type: 'object',
+      properties: { note: { type: 'string', description: 'The fact to remember, in the user’s language.' } },
+      required: ['note']
+    }
+  },
+  {
+    name: 'forget',
+    title: 'Vergessen',
+    description: 'Deletes a saved note by its id (shown in the system prompt as [id]). Use when the user says something is outdated or asks you to forget it.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
+  }
+]

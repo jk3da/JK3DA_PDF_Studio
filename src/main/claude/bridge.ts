@@ -18,7 +18,8 @@ import {
   type ClaudeWriteRequest,
   type ClaudeWriteResult
 } from '../../shared/types'
-import { CLAUDE_TOOLS, CLAUDE_INSTRUCTIONS } from '../../shared/claudeTools'
+import { CLAUDE_TOOLS, CLAUDE_INSTRUCTIONS, PANEL_TOOLS } from '../../shared/claudeTools'
+import { getMemory, isPanelRequest, runMemoryTool } from './memory'
 
 const DEFAULT_PORT = 47821
 const MAX_BODY = 4 * 1024 * 1024
@@ -178,7 +179,7 @@ async function callRenderer(tool: string, args: Record<string, unknown>): Promis
   })
 }
 
-async function handleRpc(msg: RpcMessage): Promise<unknown | undefined> {
+async function handleRpc(msg: RpcMessage, panel = false): Promise<unknown | undefined> {
   const isNotification = msg.id === undefined || msg.id === null
   const reply = (result: unknown): unknown => ({ jsonrpc: '2.0', id: msg.id, result })
   const fail = (code: number, message: string): unknown => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code, message } })
@@ -198,11 +199,18 @@ async function handleRpc(msg: RpcMessage): Promise<unknown | undefined> {
     }
     case 'ping':
       return reply({})
-    case 'tools/list':
-      return reply({ tools: CLAUDE_TOOLS })
+    case 'tools/list': {
+      // Erinnerungs-Tools nur für das eingebaute Seitenfenster und nur, wenn eingeschaltet.
+      const memory = panel && (await getMemory()).enabled
+      return reply({ tools: memory ? [...CLAUDE_TOOLS, ...PANEL_TOOLS] : CLAUDE_TOOLS })
+    }
     case 'tools/call': {
       const name = String(msg.params?.['name'] ?? '')
       const args = (msg.params?.['arguments'] as Record<string, unknown> | undefined) ?? {}
+      if (panel && PANEL_TOOLS.some((t) => t.name === name)) {
+        const r = await runMemoryTool(name, args)
+        return reply({ content: r.content, isError: r.isError === true })
+      }
       if (!CLAUDE_TOOLS.some((t) => t.name === name)) return fail(-32602, `Unknown tool: ${name}`)
       const r = await callRenderer(name, args)
       return reply({ content: r.content, isError: r.isError === true })
@@ -225,6 +233,7 @@ async function onHttp(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return send(res, 405)
   }
 
+  const panel = isPanelRequest(req)
   let parsed: unknown
   try {
     parsed = JSON.parse(await readBody(req))
@@ -233,10 +242,10 @@ async function onHttp(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 
   if (Array.isArray(parsed)) {
-    const out = (await Promise.all(parsed.map((m) => handleRpc(m as RpcMessage)))).filter((x) => x !== undefined)
+    const out = (await Promise.all(parsed.map((m) => handleRpc(m as RpcMessage, panel)))).filter((x) => x !== undefined)
     return out.length ? send(res, 200, out) : send(res, 202)
   }
-  const out = await handleRpc(parsed as RpcMessage)
+  const out = await handleRpc(parsed as RpcMessage, panel)
   return out === undefined ? send(res, 202) : send(res, 200, out)
 }
 
