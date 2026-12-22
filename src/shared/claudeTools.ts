@@ -132,7 +132,7 @@ export const CLAUDE_TOOLS: ClaudeToolDef[] = [
     name: 'add_annotations',
     title: 'Anmerkungen hinzufügen',
     description:
-      'Adds one or more annotations in a single undo step. Types: text (x,y = top-left of the text; text, font_size), note (sticky note at x,y with text), highlight/rect/ellipse/redact (x,y,w,h), line/arrow (x,y to x2,y2), stamp (x,y, text = label, optional w,h), signature (places the user\'s saved signature image at x,y with width w; signature_index picks which, default 0). Returns the new annotation ids.',
+      'Adds one or more annotations in a single undo step. Types: text (x,y = top-left of the text; text, font_size; optional w = box width in pt so long text wraps, bold, align left/center/right), note (sticky note at x,y with text), highlight/rect/ellipse/redact (x,y,w,h), line/arrow (x,y to x2,y2), stamp (x,y, text = label, optional w,h), signature (places the user\'s saved signature image at x,y with width w; signature_index picks which, default 0). Returns the new annotation ids.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -156,6 +156,8 @@ export const CLAUDE_TOOLS: ClaudeToolDef[] = [
               text: { type: 'string' },
               color,
               font_size: { type: 'number', description: 'Text size in pt (default 11).' },
+              bold: { type: 'boolean', description: 'Text: bold.' },
+              align: { type: 'string', enum: ['left', 'center', 'right'], description: 'Text: alignment inside the box (needs w).' },
               stroke_width: { type: 'number' },
               opacity: { type: 'number', minimum: 0, maximum: 1 },
               signature_index: { type: 'integer', minimum: 0 }

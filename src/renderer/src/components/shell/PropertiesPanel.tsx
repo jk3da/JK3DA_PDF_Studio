@@ -2,6 +2,9 @@ import { Icon } from '../ui/icons'
 import { usePdfStore } from '../../lib/state/store'
 import ClaudeChat from './ClaudeChat'
 import { annotationBounds, moveAnnotation, type Annotation } from '../../lib/annotations/types'
+import { STYLE_FIELDS, styleKindForAnnotation, styleOf, toAnnotationPatch, type ToolStyle } from '../../lib/annotations/styles'
+import { runAnnoAction } from '../../lib/annotations/actions'
+import ColorPicker from './ColorPicker'
 
 function meta(a: Annotation): { icon: string; label: string } {
   switch (a.type) {
@@ -26,8 +29,9 @@ export default function PropertiesPanel(): JSX.Element {
   const setRightTab = usePdfStore((s) => s.setRightTab)
   const annotations = usePdfStore((s) => s.annotations)
   const selectedId = usePdfStore((s) => s.selectedId)
-  const updateAnnotation = usePdfStore((s) => s.updateAnnotation)
+  const patchAnnotation = usePdfStore((s) => s.patchAnnotation)
   const selectAnnotation = usePdfStore((s) => s.selectAnnotation)
+  const setCtxMenu = usePdfStore((s) => s.setCtxMenu)
 
   const sel = annotations.find((a) => a.id === selectedId) ?? null
 
@@ -57,7 +61,7 @@ export default function PropertiesPanel(): JSX.Element {
       {rightTab === 'properties' && (
         <div className="flex-1 overflow-y-auto p-3.5">
           {!sel && <p className="text-ui text-ink-muted">Keine Auswahl. Wähle eine Anmerkung mit dem Auswählen-Werkzeug.</p>}
-          {sel && <PropsForm sel={sel} update={updateAnnotation} />}
+          {sel && <PropsForm sel={sel} update={patchAnnotation} />}
         </div>
       )}
 
@@ -72,19 +76,42 @@ export default function PropertiesPanel(): JSX.Element {
             {annotations
               .filter((a): a is Extract<Annotation, { type: 'text' | 'note' }> => a.type === 'text' || a.type === 'note')
               .map((c) => (
-                <button
+                <div
                   key={c.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => selectAnnotation(c.id)}
-                  className={`rounded-panel border p-2.5 text-left ${selectedId === c.id ? 'border-primary bg-chrome-700' : 'border-chrome-600 bg-chrome-700/60 hover:border-chrome-500'}`}
+                  onDoubleClick={() => runAnnoAction('edit', c.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') runAnnoAction('edit', c.id)
+                    if (e.key === 'Delete') runAnnoAction('delete', c.id)
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    selectAnnotation(c.id)
+                    setCtxMenu({ x: e.clientX, y: e.clientY, id: c.id })
+                  }}
+                  title="Doppelklick: bearbeiten · Rechtsklick: Menü"
+                  className={`group cursor-pointer rounded-panel border p-2.5 text-left outline-none focus-visible:border-primary ${selectedId === c.id ? 'border-primary bg-chrome-700' : 'border-chrome-600 bg-chrome-700/60 hover:border-chrome-500'}`}
                 >
                   <div className="mb-1.5 flex items-center gap-2">
                     <span className="grid h-6 w-6 place-items-center rounded-full bg-primary text-[11px] font-bold text-white">Ich</span>
                     <span className="flex-1 text-ui-sm font-semibold text-ink">Ich</span>
-                    <span className="inline-flex items-center gap-1 text-[10.5px] text-warning"><Icon name={c.type === 'note' ? 'note' : 'text'} size={13} />{c.type === 'note' ? 'Notiz' : 'Text'}</span>
+                    <span className="inline-flex items-center gap-1 text-[10.5px] text-warning"><Icon name={c.type === 'note' ? 'note' : 'text'} size={13} />{c.type === 'note' ? 'Notiz' : 'Text'} · S. {c.page}</span>
+                    <button
+                      type="button"
+                      title="Löschen"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        runAnnoAction('delete', c.id)
+                      }}
+                      className="grid h-6 w-6 place-items-center rounded-control text-ink-muted opacity-0 hover:bg-chrome-600 hover:text-danger group-hover:opacity-100"
+                    >
+                      <Icon name="delete" size={14} />
+                    </button>
                   </div>
-                  <div className="text-[12.5px] leading-relaxed text-[#c8ccd2]">{c.text || <span className="text-ink-muted">(leer)</span>}</div>
-                </button>
+                  <div className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-[#c8ccd2]">{c.text || <span className="text-ink-muted">(leer)</span>}</div>
+                </div>
               ))}
           </div>
         </div>
@@ -96,9 +123,16 @@ export default function PropertiesPanel(): JSX.Element {
 function PropsForm({ sel, update }: { sel: Annotation; update: (id: string, p: Partial<Annotation>) => void }): JSX.Element {
   const m = meta(sel)
   const b = annotationBounds(sel)
-  const hasWH = 'w' in sel
-  const color = 'color' in sel ? sel.color : '#000000'
-  const opacity = 'opacity' in sel && sel.opacity !== undefined ? sel.opacity : 1
+  const hasWH = 'w' in sel && sel.w !== undefined
+  const kind = styleKindForAnnotation(sel)
+  const styles = usePdfStore((s) => s.styles)
+  const setStyle = usePdfStore((s) => s.setStyle)
+  const cur = styleOf(sel, styles[kind])
+  const fields = STYLE_FIELDS[kind]
+  const apply = (patch: Partial<ToolStyle>): void => {
+    setStyle(kind, patch)
+    update(sel.id, toAnnotationPatch(kind, patch))
+  }
 
   const setX = (x: number): void => update(sel.id, moveAnnotation(sel, x - b.x, 0))
   const setY = (y: number): void => update(sel.id, moveAnnotation(sel, 0, y - b.y))
@@ -123,16 +157,64 @@ function PropsForm({ sel, update }: { sel: Annotation; update: (id: string, p: P
       <div>
         <SectionTitle>Darstellung</SectionTitle>
         <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-ui text-[#c8ccd2]">Konturfarbe</span>
-            <span className="h-[22px] w-[22px] rounded-[5px] border border-black/40" style={{ background: color }} />
-          </div>
-          <div>
-            <div className="mb-1.5 flex justify-between text-ui text-[#c8ccd2]"><span>Deckkraft</span><span className="text-[#9aa3af]">{Math.round(opacity * 100)}%</span></div>
-            <input type="range" min={0} max={100} value={Math.round(opacity * 100)} onChange={(e) => update(sel.id, { opacity: Number(e.target.value) / 100 } as Partial<Annotation>)} className="w-full accent-primary" />
-          </div>
+          {fields.length === 0 && <p className="text-ui-sm text-ink-muted">Keine Darstellungs-Optionen.</p>}
+          {fields.includes('color') && (
+            <Row label={kind === 'text' ? 'Schriftfarbe' : kind === 'shape' ? 'Konturfarbe' : 'Farbe'}>
+              <ColorPicker title={kind === 'text' ? 'Schriftfarbe' : kind === 'shape' ? 'Konturfarbe' : 'Farbe'} align="right" value={cur.color} onChange={(c) => c && apply({ color: c })} />
+            </Row>
+          )}
+          {fields.includes('fill') && (
+            <Row label={kind === 'text' ? 'Hintergrund' : 'Füllfarbe'}>
+              <ColorPicker title={kind === 'text' ? 'Hintergrund' : 'Füllfarbe'} align="right" allowNone value={cur.fill} onChange={(c) => apply({ fill: c })} />
+            </Row>
+          )}
+          {fields.includes('borderColor') && (
+            <Row label="Rahmenlinie">
+              <ColorPicker title="Rahmenlinie" align="right" allowNone value={cur.borderColor} onChange={(c) => apply({ borderColor: c })} />
+            </Row>
+          )}
+          {fields.includes('strokeWidth') && (
+            <Row label={kind === 'shape' ? 'Konturstärke' : 'Linienstärke'}>
+              <input
+                type="number"
+                min={0.25}
+                max={40}
+                step={0.5}
+                value={cur.strokeWidth}
+                onChange={(e) => Number(e.target.value) > 0 && apply({ strokeWidth: Number(e.target.value) })}
+                className="h-7 w-[72px] rounded-control border border-chrome-600 bg-chrome-700 px-2 text-right text-ui text-ink outline-none focus:border-primary"
+              />
+            </Row>
+          )}
+          {fields.includes('fontSize') && (
+            <Row label="Schriftgröße">
+              <input
+                type="number"
+                min={4}
+                max={200}
+                value={cur.fontSize}
+                onChange={(e) => Number(e.target.value) >= 4 && apply({ fontSize: Number(e.target.value) })}
+                className="h-7 w-[72px] rounded-control border border-chrome-600 bg-chrome-700 px-2 text-right text-ui text-ink outline-none focus:border-primary"
+              />
+            </Row>
+          )}
+          {fields.includes('opacity') && (
+            <div>
+              <div className="mb-1.5 flex justify-between text-ui text-[#c8ccd2]"><span>Deckkraft</span><span className="tabular-nums text-[#9aa3af]">{Math.round(cur.opacity * 100)}%</span></div>
+              <input type="range" min={5} max={100} value={Math.round(cur.opacity * 100)} onChange={(e) => apply({ opacity: Number(e.target.value) / 100 })} className="w-full accent-primary" />
+            </div>
+          )}
         </div>
       </div>
+    </div>
+  )
+}
+
+function Row({ label, children }: { label: string; children: JSX.Element }): JSX.Element {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-ui text-[#c8ccd2]">{label}</span>
+      {children}
     </div>
   )
 }

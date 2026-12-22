@@ -39,3 +39,35 @@ describe('flattenAnnotations', () => {
     expect((await PDFDocument.load(out)).getPageCount()).toBe(1)
   })
 })
+
+describe('flattenAnnotations: Textrahmen & Darstellung', () => {
+  it('saves text boxes with all fonts/styles, fill, border and opacity', async () => {
+    const list: Annotation[] = [
+      { id: 'a', page: 1, type: 'text', x: 40, y: 40, w: 160, h: 40, text: 'Ein langer Text, der im Rahmen umbricht.\nZweite Zeile', color: '#1b1f24', fontSize: 12, align: 'center', fill: '#ffd400', borderColor: '#e11d2a', borderWidth: 1, opacity: 0.6 },
+      { id: 'b', page: 1, type: 'text', x: 40, y: 120, text: 'Times fett kursiv', color: '#000000', fontSize: 14, font: 'serif', bold: true, italic: true },
+      { id: 'c', page: 1, type: 'text', x: 40, y: 160, w: 80, text: 'Courier rechts', color: '#000000', fontSize: 10, font: 'mono', align: 'right' },
+      { id: 'r', page: 1, type: 'rect', x: 10, y: 200, w: 50, h: 30, color: '#e11d2a', strokeWidth: 2, fill: '#3b82f6', opacity: 0.5 },
+      { id: 'e', page: 1, type: 'ellipse', x: 80, y: 200, w: 50, h: 30, color: '#e11d2a', strokeWidth: 2, fill: '#15a34a' },
+      { id: 'd', page: 1, type: 'draw', points: [{ x: 10, y: 300 }, { x: 30, y: 310 }, { x: 50, y: 300 }], color: '#1d4ed8', strokeWidth: 4, opacity: 0.4 },
+      { id: 'l', page: 1, type: 'line', x1: 10, y1: 350, x2: 120, y2: 380, color: '#000000', strokeWidth: 2, arrow: true, opacity: 0.5 },
+      { id: 's', page: 1, type: 'stamp', x: 200, y: 300, w: 120, h: 38, label: 'GENEHMIGT', color: '#15a34a', opacity: 0.5 }
+    ]
+    const out = await flattenAnnotations(await createBlankPdf(1), list)
+    expect((await PDFDocument.load(out)).getPageCount()).toBe(1)
+  })
+
+  it('does not crash on characters the standard fonts cannot encode', async () => {
+    const out = await flattenAnnotations(await createBlankPdf(1), [
+      { id: 'x', page: 1, type: 'text', x: 10, y: 10, w: 200, text: 'Pfeil → Haken ✓ Emoji 😀 Zloty ł 漢字', color: '#000000', fontSize: 12 },
+      { id: 's', page: 1, type: 'stamp', x: 10, y: 100, w: 120, h: 38, label: 'OK ✓', color: '#e11d2a' },
+      { id: 'n', page: 1, type: 'note', x: 10, y: 200, text: 'Notiz → mit Pfeil', color: '#ffd400' }
+    ])
+    expect((await PDFDocument.load(out)).getPageCount()).toBe(1)
+  })
+
+  it('skips empty text', async () => {
+    await expect(
+      flattenAnnotations(await createBlankPdf(1), [{ id: 'e', page: 1, type: 'text', x: 1, y: 1, text: '   ', color: '#000', fontSize: 12 }])
+    ).resolves.toBeInstanceOf(Uint8Array)
+  })
+})

@@ -272,7 +272,18 @@ async function buildAnnotation(it: Args, numPages: number): Promise<Annotation> 
   switch (type) {
     case 'text':
       if (!txt) throw new ToolError('Text annotation needs "text".')
-      return { id, page, type: 'text', x, y, text: txt, color: color ?? '#000000', fontSize: num(it, 'font_size', 11) }
+      {
+        const fontSize = num(it, 'font_size', 11)
+        const w = it['w'] !== undefined ? num(it, 'w') : undefined
+        if (w !== undefined && w <= 0) throw new ToolError('w must be > 0.')
+        const align = it['align'] === 'center' || it['align'] === 'right' ? it['align'] : undefined
+        return {
+          id, page, type: 'text', x, y, text: txt, color: color ?? '#000000', fontSize,
+          ...(w !== undefined ? { w, h: fontSize * 1.2 + 6 } : {}),
+          ...(it['bold'] === true ? { bold: true } : {}),
+          ...(align && w !== undefined ? { align } : {})
+        }
+      }
     case 'note':
       return { id, page, type: 'note', x, y, text: txt, color: color ?? '#ffd400' }
     case 'highlight':

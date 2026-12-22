@@ -13,7 +13,8 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       { keys: ['Strg', 'O'], label: 'Öffnen' },
       { keys: ['Strg', 'S'], label: 'Speichern unter' },
       { keys: ['Strg', 'P'], label: 'Drucken' },
-      { keys: ['Strg', 'W'], label: 'Dokument schließen' }
+      { keys: ['Strg', 'W'], label: 'Tab schließen' },
+      { keys: ['Strg', 'Tab'], label: 'Nächster Tab' }
     ]
   },
   {
@@ -21,10 +22,17 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     rows: [
       { keys: ['Strg', 'Z'], label: 'Rückgängig' },
       { keys: ['Strg', 'Y'], label: 'Wiederholen' },
+      { keys: ['Strg', 'C'], label: 'Anmerkung kopieren' },
+      { keys: ['Strg', 'X'], label: 'Ausschneiden' },
+      { keys: ['Strg', 'V'], label: 'Einfügen (aktuelle Seite)' },
+      { keys: ['Strg', 'D'], label: 'Duplizieren' },
       { keys: ['Entf'], label: 'Auswahl löschen' },
-      { keys: ['Pfeiltasten'], label: 'Auswahl verschieben (Shift = 10 pt)' },
-      { keys: ['Rechtsklick'], label: 'Kontextmenü auf Anmerkung' },
-      { keys: ['Esc'], label: 'Abwählen / zurück zum Auswählen' }
+      { keys: ['Tab'], label: 'Nächste Anmerkung auswählen' },
+      { keys: ['Enter'], label: 'Text/Notiz bearbeiten' },
+      { keys: ['Pfeiltasten'], label: 'Verschieben (Umschalt = 10 pt)' },
+      { keys: ['Strg', 'Umschalt', '↑/↓'], label: 'Ganz nach vorne / hinten' },
+      { keys: ['Rechtsklick'], label: 'Kontextmenü' },
+      { keys: ['Esc'], label: 'Abwählen / Zeichnen abbrechen' }
     ]
   },
   {
@@ -44,6 +52,25 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       { keys: ['Bild ↑/↓'], label: 'Vorherige / nächste Seite' },
       { keys: ['Pos1 / Ende'], label: 'Erste / letzte Seite' },
       { keys: ['Strg', 'F'], label: 'Im Dokument suchen' }
+    ]
+  },
+  {
+    title: 'Text bearbeiten',
+    rows: [
+      { keys: ['Ziehen'], label: 'Textrahmen aufziehen (Klick = freier Text)' },
+      { keys: ['Strg', 'B'], label: 'Fett' },
+      { keys: ['Strg', 'I'], label: 'Kursiv' },
+      { keys: ['Strg', 'L/E/R'], label: 'Links / zentriert / rechts' },
+      { keys: ['Strg', 'Enter'], label: 'Fertig (oder Esc)' }
+    ]
+  },
+  {
+    title: 'Zeichnen',
+    rows: [
+      { keys: ['Umschalt'], label: 'Quadrat / Kreis / 45°-Linie' },
+      { keys: ['Umschalt', 'Ecke ziehen'], label: 'Seitenverhältnis halten' },
+      { keys: ['Umschalt', 'Verschieben'], label: 'Nur waagerecht/senkrecht' },
+      { keys: ['Doppelklick'], label: 'Text bearbeiten' }
     ]
   },
   {
