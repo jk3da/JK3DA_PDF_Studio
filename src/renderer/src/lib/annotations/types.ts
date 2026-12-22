@@ -20,6 +20,13 @@ export type AnnotationType =
   | 'stamp'
   | 'image'
 
+export type FontFamily = 'sans' | 'serif' | 'mono'
+export type TextAlign = 'left' | 'center' | 'right'
+
+/** Innenabstand eines aufgezogenen Textrahmens (pt). Frei platzierter Text hat keinen. */
+export const TEXT_PAD = 3
+export const TEXT_LINE_HEIGHT = 1.2
+
 export interface TextAnnotation {
   id: string
   page: number
@@ -27,8 +34,23 @@ export interface TextAnnotation {
   x: number
   y: number
   text: string
+  /** Schriftfarbe. */
   color: string
   fontSize: number
+  /** Breite des Textrahmens (Zeilenumbruch). Fehlt = freier Text, wächst mit. */
+  w?: number
+  /** Mindesthöhe des Rahmens; wächst beim Tippen mit. */
+  h?: number
+  font?: FontFamily
+  bold?: boolean
+  italic?: boolean
+  align?: TextAlign
+  opacity?: number
+  /** Hintergrundfarbe des Rahmens (fehlt = transparent). */
+  fill?: string
+  /** Rahmenlinie (fehlt oder Breite 0 = keine). */
+  borderColor?: string
+  borderWidth?: number
 }
 
 export interface NoteAnnotation {
@@ -52,6 +74,8 @@ export interface BoxAnnotation {
   color: string
   strokeWidth: number
   opacity?: number
+  /** Füllfarbe (nur Rechteck; fehlt = keine). */
+  fill?: string
 }
 
 export interface EllipseAnnotation {
@@ -65,6 +89,7 @@ export interface EllipseAnnotation {
   color: string
   strokeWidth: number
   opacity?: number
+  fill?: string
 }
 
 export interface LineAnnotation {
@@ -104,6 +129,7 @@ export interface StampAnnotation {
   h: number
   label: string
   color: string
+  opacity?: number
 }
 
 export interface ImageAnnotation {
@@ -116,6 +142,7 @@ export interface ImageAnnotation {
   h: number
   /** PNG- oder JPEG-Data-URL (z. B. gezeichnete Signatur oder importiertes Bild). */
   dataUrl: string
+  opacity?: number
 }
 
 export type Annotation =
@@ -135,7 +162,7 @@ export type PendingPlacement = { kind: 'image'; dataUrl: string; w: number; h: n
 export function annotationBounds(a: Annotation): { x: number; y: number; w: number; h: number } {
   switch (a.type) {
     case 'text':
-      return { x: a.x, y: a.y, w: Math.max(40, a.text.length * a.fontSize * 0.5), h: a.fontSize * 1.4 }
+      return textBounds(a)
     case 'note':
       return { x: a.x, y: a.y, w: 24, h: 24 }
     case 'highlight':
@@ -226,7 +253,11 @@ export function resizeAnnotation(
       const sy = b.h > 0 ? r.h / b.h : 1
       return { ...a, points: a.points.map((p) => ({ x: r.x + (p.x - b.x) * sx, y: r.y + (p.y - b.y) * sy })) }
     }
-    case 'text':
+    case 'text': {
+      if (a.w === undefined) return a
+      const r = resizeRect(a.x, a.y, a.w, a.h ?? textBounds(a).h, handle, dx, dy)
+      return { ...a, x: r.x, y: r.y, w: r.w, h: r.h }
+    }
     case 'note':
       return a
     default: {
@@ -256,4 +287,28 @@ export function moveAnnotation(a: Annotation, dx: number, dy: number): Annotatio
     case 'ellipse':
       return { ...a, x: a.x + dx, y: a.y + dy }
   }
+}
+
+/**
+ * Grobe Größe eines Texts ohne Font-Metriken (Ø-Zeichenbreite ≈ 0,5 em) —
+ * für Trefferflächen und Griffe. Exakt gemessen wird beim Rendern/Speichern.
+ */
+export function textBounds(a: TextAnnotation): { x: number; y: number; w: number; h: number } {
+  const lh = a.fontSize * TEXT_LINE_HEIGHT
+  const charW = a.fontSize * (a.font === 'mono' ? 0.6 : 0.5)
+  const paras = (a.text || ' ').split('\n')
+  if (a.w === undefined) {
+    const longest = Math.max(...paras.map((p) => p.length))
+    return { x: a.x, y: a.y, w: Math.max(40, longest * charW), h: Math.max(lh, paras.length * lh) }
+  }
+  const inner = Math.max(1, a.w - 2 * TEXT_PAD)
+  const lines = paras.reduce((n, p) => n + Math.max(1, Math.ceil((p.length * charW) / inner)), 0)
+  return { x: a.x, y: a.y, w: a.w, h: Math.max(a.h ?? 0, lines * lh + 2 * TEXT_PAD) }
+}
+
+/** CSS-Schriftfamilie, metrisch kompatibel zu den PDF-Standardschriften (Arial≈Helvetica …). */
+export const FONT_CSS: Record<FontFamily, string> = {
+  sans: 'Arial, Helvetica, sans-serif',
+  serif: '"Times New Roman", Times, serif',
+  mono: '"Courier New", Courier, monospace'
 }

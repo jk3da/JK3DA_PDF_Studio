@@ -91,11 +91,62 @@ describe('store: zoom + document', () => {
     expect(st.dirty).toBe(false)
   })
 
-  it('setCurrentOpacity clamps to [0,1]', () => {
-    usePdfStore.getState().setCurrentOpacity(5)
-    expect(usePdfStore.getState().currentOpacity).toBe(1)
-    usePdfStore.getState().setCurrentOpacity(-1)
-    expect(usePdfStore.getState().currentOpacity).toBe(0)
+  it('setStyle clamps opacity to [0,1] and keeps tool kinds separate', () => {
+    const st = usePdfStore.getState()
+    st.setStyle('shape', { opacity: 5, color: '#123456' })
+    expect(usePdfStore.getState().styles.shape.opacity).toBe(1)
+    st.setStyle('shape', { opacity: -1 })
+    expect(usePdfStore.getState().styles.shape.opacity).toBe(0)
+    expect(usePdfStore.getState().styles.text.color).not.toBe('#123456')
+  })
+
+  it('patchAnnotation is undoable and coalesces quick changes (slider drag)', () => {
+    const st = usePdfStore.getState()
+    st.addAnnotation(rect('a'))
+    const before = usePdfStore.getState().past.length
+    st.patchAnnotation('a', { opacity: 0.8 } as Partial<Annotation>)
+    st.patchAnnotation('a', { opacity: 0.5 } as Partial<Annotation>)
+    st.patchAnnotation('a', { opacity: 0.3 } as Partial<Annotation>)
+    expect(usePdfStore.getState().past.length).toBe(before + 1)
+    usePdfStore.getState().undo()
+    const a = usePdfStore.getState().annotations.find((x) => x.id === 'a') as { opacity?: number }
+    expect(a.opacity).toBeUndefined()
+  })
+
+  it('patchAnnotation with undefined removes the field (e.g. fill: none)', () => {
+    const st = usePdfStore.getState()
+    st.addAnnotation({ ...rect('f'), fill: '#ff0000' } as Annotation)
+    st.patchAnnotation('f', { fill: undefined } as Partial<Annotation>)
+    expect('fill' in usePdfStore.getState().annotations[0]).toBe(false)
+  })
+
+  it('discardAnnotation removes a fresh empty text without leaving an undo step', () => {
+    const st = usePdfStore.getState()
+    st.addAnnotation(rect('keep'))
+    const past = usePdfStore.getState().past.length
+    st.addAnnotation({ id: 't', page: 1, type: 'text', x: 0, y: 0, text: '', color: '#000', fontSize: 12 })
+    st.setEditingId('t')
+    st.discardAnnotation('t')
+    const s = usePdfStore.getState()
+    expect(s.annotations.map((a) => a.id)).toEqual(['keep'])
+    expect(s.past.length).toBe(past)
+    expect(s.editingId).toBeNull()
+  })
+
+  it('copy/paste and cut work on the current page', () => {
+    const st = usePdfStore.getState()
+    usePdfStore.setState({ bytes: new Uint8Array([1]), currentPage: 1 })
+    st.addAnnotation(rect('c'))
+    st.copyAnnotation('c')
+    expect(st.pasteAnnotation()).toBe(true)
+    const s = usePdfStore.getState()
+    expect(s.annotations).toHaveLength(2)
+    expect((s.annotations[1] as { x: number }).x).toBe(12)
+    usePdfStore.setState({ currentPage: 2 })
+    usePdfStore.getState().pasteAnnotation()
+    expect(usePdfStore.getState().annotations[2].page).toBe(2)
+    usePdfStore.getState().cutAnnotation('c')
+    expect(usePdfStore.getState().annotations.some((a) => a.id === 'c')).toBe(false)
   })
 })
 

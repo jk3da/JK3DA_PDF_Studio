@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { moveAnnotation, type Annotation, type PendingPlacement } from '../annotations/types'
+import { DEFAULT_STYLES, type StyleKind, type ToolStyle } from '../annotations/styles'
 
 export type ModalId =
   | 'signature'
@@ -42,6 +43,15 @@ const clampZoom = (z: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z
 // Objekte). Deshalb genügt für die History ein flacher Array-Snapshot —
 // deutlich billiger als ein Deep-Clone pro Aktion (bes. bei Freihand-Punkten).
 const clone = (a: Annotation[]): Annotation[] => a.slice()
+/** Stil-Änderungen kurz hintereinander (Regler ziehen) = EIN Rückgängig-Schritt. */
+const COALESCE_MS = 800
+let lastPatch = { key: '', at: 0 }
+const resetCoalesce = (): void => {
+  lastPatch = { key: '', at: 0 }
+}
+/** Interne Zwischenablage für Anmerkungen (Strg+C/X/V). */
+let clipboard: Annotation | null = null
+
 const genId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -84,10 +94,12 @@ interface PdfState {
 
   annotations: Annotation[]
   selectedId: string | null
-  currentColor: string
-  currentStrokeWidth: number
-  currentOpacity: number
-  currentFontSize: number
+  /** Darstellungs-Vorgaben pro Werkzeugart. */
+  styles: Record<StyleKind, ToolStyle>
+  /** Text-/Notiz-Annotation, die gerade bearbeitet (getippt) wird. */
+  editingId: string | null
+  /** Offenes Rechtsklick-Menü (id = Anmerkung oder null = leere Stelle). */
+  ctxMenu: { x: number; y: number; id: string | null; page?: number } | null
   /** Text neuer Stempel (Vorlage oder frei). */
   stampLabel: string
   /** Aktuelles Datum an neue Stempel anhängen. */
@@ -134,7 +146,18 @@ interface PdfState {
   setStatus: (s: string) => void
   setDirty: (d: boolean) => void
 
-  setCurrentColor: (c: string) => void
+  setStyle: (kind: StyleKind, patch: Partial<ToolStyle>) => void
+  setEditingId: (id: string | null) => void
+  /** Ändert eine Annotation MIT Rückgängig-Schritt (schnelle Folgeänderungen werden zusammengefasst). */
+  patchAnnotation: (id: string, patch: Partial<Annotation>) => void
+  /** Entfernt eine gerade erst angelegte, leere Annotation ohne Spur im Verlauf. */
+  discardAnnotation: (id: string) => void
+  setCtxMenu: (m: PdfState['ctxMenu']) => void
+  hasClipboard: () => boolean
+  copyAnnotation: (id: string) => void
+  cutAnnotation: (id: string) => void
+  /** Fügt die kopierte Anmerkung auf der aktuellen Seite ein; false = nichts in der Zwischenablage. */
+  pasteAnnotation: () => boolean
   beginHistory: () => void
   addAnnotation: (a: Annotation) => void
   /** Mehrere Annotationen mit EINEM History-Eintrag (z. B. Text-Markierung). */
@@ -150,9 +173,6 @@ interface PdfState {
   redo: () => void
   setPending: (p: PendingPlacement | null) => void
   setModal: (m: ModalId | null) => void
-  setCurrentStrokeWidth: (n: number) => void
-  setCurrentOpacity: (n: number) => void
-  setCurrentFontSize: (n: number) => void
   setStampLabel: (s: string) => void
   setStampWithDate: (v: boolean) => void
   setLeftTab: (t: LeftTab) => void
@@ -175,6 +195,7 @@ const EMPTY_DOC = {
   currentPage: 1,
   annotations: [] as Annotation[],
   selectedId: null,
+  editingId: null,
   past: [] as Annotation[][],
   future: [] as Annotation[][],
   dirty: false,
@@ -223,6 +244,7 @@ function loadTab(s: PdfState, id: string): Partial<PdfState> {
     activeTabId: id,
     doc: null,
     pending: null,
+    editingId: null,
     scrollToPage: target.currentPage > 1 ? target.currentPage : null
   }
 }
@@ -244,10 +266,9 @@ export const usePdfStore = create<PdfState>((set, get) => ({
 
   annotations: [],
   selectedId: null,
-  currentColor: '#e11d2a',
-  currentStrokeWidth: 2,
-  currentOpacity: 1,
-  currentFontSize: 16,
+  styles: structuredClone(DEFAULT_STYLES),
+  editingId: null,
+  ctxMenu: null,
   stampLabel: 'GENEHMIGT',
   stampWithDate: false,
   past: [],
@@ -276,7 +297,7 @@ export const usePdfStore = create<PdfState>((set, get) => ({
         s.activeTabId !== null && s.path === null && s.name === 'Willkommen.pdf' && !s.dirty && s.annotations.length === 0
       const kept = s.activeTabId && s.bytes ? s.tabs.map((t) => (t.id === s.activeTabId ? snapshot(s) : t)) : s.tabs
       const tabs = replaceWelcome ? kept.map((t) => (t.id === s.activeTabId ? tab : t)) : [...kept, tab]
-      return { ...tabFields(tab), tabs, activeTabId: tab.id, doc: null, pending: null, scrollToPage: null }
+      return { ...tabFields(tab), tabs, activeTabId: tab.id, doc: null, pending: null, editingId: null, scrollToPage: null }
     }),
   switchTab: (id) => set((s) => (id === s.activeTabId ? s : loadTab(s, id))),
   closeTab: (id) =>
@@ -287,7 +308,7 @@ export const usePdfStore = create<PdfState>((set, get) => ({
       if (id !== s.activeTabId) return { tabs }
       const next = tabs[idx] ?? tabs[idx - 1]
       if (!next) return { ...EMPTY_DOC, tabs: [], activeTabId: null, status: 'Bereit' }
-      return { ...tabFields(next), tabs, activeTabId: next.id, doc: null, pending: null, scrollToPage: next.currentPage > 1 ? next.currentPage : null }
+      return { ...tabFields(next), tabs, activeTabId: next.id, doc: null, pending: null, editingId: null, scrollToPage: next.currentPage > 1 ? next.currentPage : null }
     }),
   closeAllTabs: () => set({ ...EMPTY_DOC, tabs: [], activeTabId: null, status: 'Bereit' }),
   anyDirty: () => {
@@ -321,14 +342,82 @@ export const usePdfStore = create<PdfState>((set, get) => ({
   zoomIn: () => set({ zoom: clampZoom(get().zoom + 0.1) }),
   zoomOut: () => set({ zoom: clampZoom(get().zoom - 0.1) }),
   resetZoom: () => set({ zoom: 1 }),
-  setTool: (t) => set({ tool: t, selectedId: null }),
+  setTool: (t) => set({ tool: t, selectedId: null, editingId: null }),
   setStatus: (s) => set({ status: s }),
   setDirty: (d) => set({ dirty: d }),
 
-  setCurrentColor: (c) => set({ currentColor: c }),
+  setStyle: (kind, patch) =>
+    set((s) => {
+      const next = { ...s.styles[kind], ...patch }
+      if (patch.opacity !== undefined) next.opacity = Math.min(1, Math.max(0, patch.opacity))
+      return { styles: { ...s.styles, [kind]: next } }
+    }),
+
+  setEditingId: (id) => set({ editingId: id }),
+
+  patchAnnotation: (id, patch) =>
+    set((s) => {
+      if (!s.annotations.some((a) => a.id === id)) return s
+      // Nur gleiche Felder am gleichen Objekt zusammenfassen (Regler ziehen),
+      // nicht Farbe → Fett → Größe hintereinander.
+      const key = `${id}:${Object.keys(patch).sort().join(',')}`
+      const now = Date.now()
+      const fresh = lastPatch.key !== key || now - lastPatch.at > COALESCE_MS
+      lastPatch = { key, at: now }
+      return {
+        ...(fresh ? { past: [...s.past.slice(-(HISTORY_LIMIT - 1)), clone(s.annotations)], future: [] } : {}),
+        annotations: s.annotations.map((a) => {
+          if (a.id !== id) return a
+          const merged = { ...a, ...patch } as Record<string, unknown>
+          for (const k of Object.keys(patch)) if (merged[k] === undefined) delete merged[k]
+          return merged as unknown as Annotation
+        }),
+        dirty: true
+      }
+    }),
+
+  discardAnnotation: (id) =>
+    set((s) => {
+      if (!s.annotations.some((a) => a.id === id)) return s
+      const top = s.past[s.past.length - 1]
+      // Letzter Verlaufsschritt war das Anlegen? Dann auch den zurücknehmen.
+      const dropTop = top !== undefined && !top.some((a) => a.id === id)
+      return {
+        annotations: s.annotations.filter((a) => a.id !== id),
+        past: dropTop ? s.past.slice(0, -1) : s.past,
+        selectedId: s.selectedId === id ? null : s.selectedId,
+        editingId: s.editingId === id ? null : s.editingId
+      }
+    }),
+
+  setCtxMenu: (m) => set({ ctxMenu: m }),
+  hasClipboard: () => clipboard !== null,
+
+  copyAnnotation: (id) => {
+    const a = get().annotations.find((x) => x.id === id)
+    if (a) clipboard = a
+  },
+
+  cutAnnotation: (id) => {
+    get().copyAnnotation(id)
+    get().removeAnnotation(id)
+  },
+
+  pasteAnnotation: () => {
+    const src = clipboard
+    const s = get()
+    if (!src || !s.bytes) return false
+    // Gleiche Seite: versetzt einfügen; andere Seite: an gleicher Stelle.
+    const samePage = src.page === s.currentPage
+    const moved = samePage ? moveAnnotation(src, 12, 12) : src
+    const copy = { ...moved, page: s.currentPage, id: genId() } as Annotation
+    clipboard = copy
+    s.addAnnotation(copy)
+    return true
+  },
 
   beginHistory: () =>
-    set((s) => ({
+    set((s) => (resetCoalesce(), {
       past: [...s.past.slice(-(HISTORY_LIMIT - 1)), clone(s.annotations)],
       future: []
     })),
@@ -365,6 +454,7 @@ export const usePdfStore = create<PdfState>((set, get) => ({
       future: [],
       annotations: s.annotations.filter((a) => a.id !== id),
       selectedId: s.selectedId === id ? null : s.selectedId,
+      editingId: s.editingId === id ? null : s.editingId,
       dirty: true
     })),
 
@@ -419,6 +509,7 @@ export const usePdfStore = create<PdfState>((set, get) => ({
 
   undo: () =>
     set((s) => {
+      resetCoalesce()
       if (s.past.length === 0) return s
       const previous = s.past[s.past.length - 1]
       return {
@@ -426,12 +517,14 @@ export const usePdfStore = create<PdfState>((set, get) => ({
         past: s.past.slice(0, -1),
         future: [clone(s.annotations), ...s.future],
         selectedId: null,
+        editingId: null,
         dirty: true
       }
     }),
 
   redo: () =>
     set((s) => {
+      resetCoalesce()
       if (s.future.length === 0) return s
       const next = s.future[0]
       return {
@@ -439,15 +532,13 @@ export const usePdfStore = create<PdfState>((set, get) => ({
         past: [...s.past, clone(s.annotations)],
         future: s.future.slice(1),
         selectedId: null,
+        editingId: null,
         dirty: true
       }
     }),
 
   setPending: (p) => set({ pending: p }),
   setModal: (m) => set({ modal: m }),
-  setCurrentStrokeWidth: (n) => set({ currentStrokeWidth: n }),
-  setCurrentOpacity: (n) => set({ currentOpacity: Math.min(1, Math.max(0, n)) }),
-  setCurrentFontSize: (n) => set({ currentFontSize: n }),
   setStampLabel: (s) => set({ stampLabel: s }),
   setStampWithDate: (v) => set({ stampWithDate: v }),
   setLeftTab: (t) => set({ leftTab: t }),

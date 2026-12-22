@@ -25,7 +25,8 @@ const newId = (): string =>
 export default function TextSelectionPopover(): JSX.Element | null {
   const textSelect = usePdfStore((s) => s.textSelect)
   const zoom = usePdfStore((s) => s.zoom)
-  const color = usePdfStore((s) => s.currentColor)
+  const color = usePdfStore((s) => s.styles.line.color)
+  const hl = usePdfStore((s) => s.styles.highlight)
   const addAnnotations = usePdfStore((s) => s.addAnnotations)
   const setStatus = usePdfStore((s) => s.setStatus)
   const [info, setInfo] = useState<SelInfo | null>(null)
@@ -103,9 +104,9 @@ export default function TextSelectionPopover(): JSX.Element | null {
           y: r.y,
           w: r.w,
           h: r.h,
-          color: '#ffd400',
+          color: hl.color,
           strokeWidth: 1,
-          opacity: 0.35
+          opacity: hl.opacity
         }
       }
       const ly = kind === 'underline' ? r.y + r.h : r.y + r.h / 2

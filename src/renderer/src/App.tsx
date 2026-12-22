@@ -55,6 +55,8 @@ import WatermarkModal from './components/modals/WatermarkModal'
 import HeaderFooterModal from './components/modals/HeaderFooterModal'
 import PlacementGhost from './components/shell/PlacementGhost'
 import TextSelectionPopover from './components/shell/TextSelectionPopover'
+import AnnoContextMenu from './components/shell/AnnoContextMenu'
+import { editAnnotation, runAnnoAction } from './lib/annotations/actions'
 
 export default function App(): JSX.Element {
   const setDocument = usePdfStore((s) => s.setDocument)
@@ -62,8 +64,6 @@ export default function App(): JSX.Element {
   const hasDoc = usePdfStore((s) => s.bytes !== null)
   const modal = usePdfStore((s) => s.modal)
   const pending = usePdfStore((s) => s.pending)
-  const tool = usePdfStore((s) => s.tool)
-  const selectedId = usePdfStore((s) => s.selectedId)
   const currentPage = usePdfStore((s) => s.currentPage)
   const numPages = usePdfStore((s) => s.numPages)
   const hasRedactMarks = usePdfStore((s) => s.annotations.some((a) => a.type === 'redact'))
@@ -143,6 +143,7 @@ export default function App(): JSX.Element {
       const typing =
         el instanceof HTMLTextAreaElement ||
         el instanceof HTMLInputElement ||
+        el instanceof HTMLSelectElement ||
         (el instanceof HTMLElement && el.isContentEditable)
       const store = usePdfStore.getState()
       const hasDocNow = store.bytes !== null
@@ -150,7 +151,7 @@ export default function App(): JSX.Element {
 
       // Datei / Bearbeiten
       if (ctrl && k === 'o') { e.preventDefault(); void handleOpen(); return }
-      if (ctrl && k === 's') { e.preventDefault(); void saveCurrentDocument(); return }
+      if (ctrl && k === 's') { e.preventDefault(); void saveCurrentDocument(); return } // Strg+S und Strg+Umschalt+S
       if (ctrl && k === 'p') { e.preventDefault(); if (hasDocNow) void printDocument(); return }
       if (ctrl && k === 'w') {
         e.preventDefault()
@@ -195,6 +196,38 @@ export default function App(): JSX.Element {
       if (e.key === 'Home' && hasDocNow) { e.preventDefault(); goPage(1); return }
       if (e.key === 'End' && hasDocNow) { e.preventDefault(); goPage(store.numPages); return }
 
+      // Anmerkungen: Kopieren / Ausschneiden / Einfügen / Duplizieren (Office-/Acrobat-Standard)
+      if (ctrl && !e.shiftKey && !e.altKey) {
+        const sel = store.selectedId
+        if (k === 'c' && sel) { e.preventDefault(); runAnnoAction('copy', sel); return }
+        if (k === 'x' && sel) { e.preventDefault(); runAnnoAction('cut', sel); return }
+        if (k === 'v' && hasDocNow) { e.preventDefault(); runAnnoAction('paste', null); return }
+        if (k === 'd' && sel) { e.preventDefault(); runAnnoAction('duplicate', sel); return }
+      }
+      // Reihenfolge: Strg+Umschalt+↑/↓ (bzw. ] / [) = ganz nach vorne / hinten
+      if (ctrl && e.shiftKey && store.selectedId) {
+        if (e.key === 'ArrowUp' || e.key === ']' || e.code === 'BracketRight') { e.preventDefault(); runAnnoAction('front', store.selectedId); return }
+        if (e.key === 'ArrowDown' || e.key === '[' || e.code === 'BracketLeft') { e.preventDefault(); runAnnoAction('back', store.selectedId); return }
+      }
+      // Enter / F2: ausgewählten Text bzw. Notiz bearbeiten
+      if ((e.key === 'Enter' || e.key === 'F2') && store.selectedId) {
+        const a = store.annotations.find((x) => x.id === store.selectedId)
+        if (a && (a.type === 'text' || a.type === 'note')) { e.preventDefault(); editAnnotation(a.id); return }
+      }
+      // Tab / Umschalt+Tab: durch die Anmerkungen der aktuellen Seite gehen
+      if (e.key === 'Tab' && !ctrl && hasDocNow && !store.modal) {
+        const list = store.annotations.filter((a) => a.page === store.currentPage)
+        if (list.length > 0) {
+          e.preventDefault()
+          if (store.tool !== 'select') store.setTool('select')
+          const i = list.findIndex((a) => a.id === store.selectedId)
+          const n = list.length
+          const next = i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? n - 1 : 1)) % n
+          store.selectAnnotation(list[next].id)
+          return
+        }
+      }
+
       if ((e.key === 'Delete' || e.key === 'Backspace') && store.selectedId) {
         e.preventDefault()
         store.removeAnnotation(store.selectedId)
@@ -202,7 +235,8 @@ export default function App(): JSX.Element {
       }
 
       if (e.key === 'Escape') {
-        if (store.modal) store.setModal(null)
+        if (store.ctxMenu) store.setCtxMenu(null)
+        else if (store.modal) store.setModal(null)
         else if (store.pending) store.setPending(null)
         else {
           store.selectAnnotation(null)
@@ -257,7 +291,9 @@ export default function App(): JSX.Element {
     }
   }, [handleOpen])
 
-  const showFormatBar = (tool !== 'select' && tool !== 'hand') || selectedId !== null
+  // Immer sichtbar, sobald ein Dokument offen ist: sonst springt die Seite beim
+  // Auswählen um die Leistenhöhe nach unten (unter der Maus weg).
+  const showFormatBar = hasDoc
 
   return (
     <div
@@ -344,6 +380,7 @@ export default function App(): JSX.Element {
 
       <PlacementGhost />
       <TextSelectionPopover />
+      <AnnoContextMenu />
 
       {modal === 'signature' && <SignatureModal />}
       {modal === 'forms' && <FormsModal />}
