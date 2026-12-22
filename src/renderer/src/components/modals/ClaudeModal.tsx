@@ -105,6 +105,34 @@ export default function ClaudeModal(): JSX.Element {
             </button>
           </div>
 
+          <details className="rounded-panel border border-chrome-600 bg-chrome-900 px-3 py-2 text-ui-sm text-[#c8ccd2]" open={!status.enabled}>
+            <summary className="cursor-pointer font-semibold text-ink">Anleitung: Claude einrichten (einmalig)</summary>
+            <div className="mt-2 flex flex-col gap-2 leading-relaxed">
+              <div>
+                <div className="font-semibold text-ink">Claude Code (Terminal / VS Code)</div>
+                <ol className="ml-4 list-decimal">
+                  <li>Hier oben <b>Einschalten</b>.</li>
+                  <li>Beim Block „Claude Code“ auf <b>Kopieren</b> klicken, im Terminal einfügen, Enter.</li>
+                  <li>Neue Claude-Code-Sitzung starten. <code className="font-mono">/mcp</code> zeigt dann „jk3da-pdf-studio · connected“.</li>
+                </ol>
+              </div>
+              <div>
+                <div className="font-semibold text-ink">Claude Desktop</div>
+                <ol className="ml-4 list-decimal">
+                  <li>Hier oben <b>Einschalten</b>.</li>
+                  <li>In Claude Desktop: Einstellungen → Entwickler → <b>Konfiguration bearbeiten</b> (öffnet <code className="font-mono">claude_desktop_config.json</code>).</li>
+                  <li>Block „Claude Desktop“ kopieren und einfügen. Gibt es dort schon <code className="font-mono">mcpServers</code>, nur den Eintrag <code className="font-mono">jk3da-pdf-studio</code> dazusetzen.</li>
+                  <li>Claude Desktop ganz beenden (auch im Infobereich) und neu starten.</li>
+                </ol>
+              </div>
+              <div>
+                <div className="font-semibold text-ink">Benutzen</div>
+                PDF hier öffnen, PDF Studio offen lassen und Claude z. B. sagen: „Füll das offene Formular in PDF Studio mit
+                meinen Daten aus und speicher eine Kopie.“ Nach „Neuen Schlüssel erzeugen“ Schritt 2 wiederholen.
+              </div>
+            </div>
+          </details>
+
           <CopyBlock label="Claude Code — einmal im Terminal ausführen" value={codeCmd} />
           <CopyBlock label="Claude Desktop — in claude_desktop_config.json einfügen" value={desktopJson} />
 

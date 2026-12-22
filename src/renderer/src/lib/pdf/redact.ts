@@ -53,7 +53,8 @@ export async function applyRedaction(
     canvas.height = Math.ceil(vp.height)
     const ctx = canvas.getContext('2d')
     if (!ctx) continue
-    await page.render({ canvasContext: ctx, viewport: vp }).promise
+    // ENABLE: Formularfelder samt Werten mitzeichnen (Default ENABLE_FORMS lässt sie weg).
+    await page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise
 
     ctx.fillStyle = '#000000'
     for (const m of marks) {
