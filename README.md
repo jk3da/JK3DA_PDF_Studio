@@ -12,12 +12,14 @@ Kein Abo, keine Cloud, kein Konto, keine Telemetrie. Alles läuft lokal auf dein
 ## Features
 
 - **Ansehen & Navigieren** — schnelles Rendering auch bei vielen hundert Seiten, Zoom (Strg+Mausrad), Einzelseite/Fortlaufend/Doppelseite, Volltextsuche mit hervorgehobenen Treffern, anklickbare Links, Lesezeichen, Text markieren & kopieren
+- **Mehrere Dokumente** — PDFs in Tabs nebeneinander öffnen, wechseln und schließen
 - **Anmerkungen** — Text, Markieren, Unterstreichen, Durchstreichen, Freihand, Linien, Pfeile, Rechtecke, Ellipsen, Notizen — mit Resize-Griffen, Kontextmenü, Undo/Redo
 - **Unterschriften** — zeichnen, speichern, per Vorschau exakt platzieren
 - **Stempel** — GENEHMIGT, BEZAHLT, ENTWURF oder eigener Text, optional mit Datum
 - **Seiten organisieren** — drehen, löschen, duplizieren, verschieben (Drag & Drop), zusammenführen, aufteilen, extrahieren, zuschneiden
 - **Formulare** — Felder erkennen und ausfüllen, festschreiben (flatten)
 - **Echtes Schwärzen** — Inhalte werden wirklich entfernt, nicht nur überdeckt
+- **Passwortschutz** — PDFs mit AES-256 verschlüsseln (Passwort zum Öffnen und für Rechte), geschützte PDFs mit Passwort öffnen
 - **Texterkennung (OCR)** — macht gescannte Seiten durchsuchbar, ohne sie zu verändern: der erkannte Text liegt unsichtbar über der Originalseite; Formulare, Lesezeichen und Anmerkungen bleiben erhalten (Deutsch und Englisch eingebaut)
 - **Messen** — Distanz, Fläche und Umfang in mm
 - **Konvertieren** — PDF zu Bildern (PNG/JPG), PDF aus Bildern erstellen
@@ -34,6 +36,7 @@ Kein Abo, keine Cloud, kein Konto, keine Telemetrie. Alles läuft lokal auf dein
 |---|---|
 | `…-Setup.exe` | Installation mit Startmenü-Eintrag und „Öffnen mit"-Integration |
 | `…-Portable.exe` | Ohne Installation, läuft auch vom USB-Stick |
+| `….zip` | Beide Varianten plus Kurzanleitung, zum Weitergeben |
 
 > **Hinweis zur Windows-SmartScreen-Warnung:** Beim ersten Start kann „Unbekannter
 > Herausgeber" erscheinen, weil die App nicht code-signiert ist (Zertifikate kosten
