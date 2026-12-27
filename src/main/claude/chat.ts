@@ -9,13 +9,14 @@ import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { IPC, type ClaudeChatEvent, type ClaudeChatStartResult } from '../../shared/types'
+import { IPC, type ChatImage, type ChatOptions, type ClaudeChatEvent, type ClaudeChatStartResult } from '../../shared/types'
 import { bridgeStatus } from './bridge'
 import { initClaudeMemory, memoryPrompt, PANEL_HEADER, PANEL_KEY } from './memory'
 
 const SYSTEM_PROMPT = `Du bist Claude im Seitenfenster von JK3DA PDF Studio, einem Offline-PDF-Editor. Der Nutzer sieht das Dokument direkt neben diesem Chat.
 Du hast ausschließlich die Tools des MCP-Servers "jk3da-pdf-studio" (Dokument lesen, Seiten ansehen, Formulare ausfüllen, Anmerkungen setzen, speichern). Kein Terminal, kein Dateisystem.
-Antworte auf Deutsch, kurz und konkret. Wenn du etwas am Dokument änderst, prüfe das Ergebnis mit render_page und sag in einem Satz, was du getan hast.
+Antworte auf Deutsch, kurz und konkret; Markdown wird dargestellt (Listen, Tabellen, Code). Wenn du etwas am Dokument änderst, prüfe das Ergebnis mit render_page und sag in einem Satz, was du getan hast.
+Der Nutzer legt fest, ob du ändern darfst: Lehnt ein Werkzeug mit dem Hinweis auf „Nur lesen“ oder eine Ablehnung ab, versuche es nicht erneut, sondern erkläre, was du tun würdest.
 Persönliche Daten (Name, Adresse, IBAN …) nie erfinden — frag nach, wenn sie fehlen.
 Speichere nur, wenn der Nutzer es möchte; ohne Pfad öffnet save_document den "Speichern unter"-Dialog.`
 
@@ -23,6 +24,22 @@ let proc: ChildProcessWithoutNullStreams | null = null
 let sessionId: string | null = null
 /** Zuletzt gesendete Nutzerzeile — falls --resume scheitert, wird sie neu gesendet. */
 let pendingLine: string | null = null
+/** Einstellungen, mit denen der laufende Prozess gestartet wurde. */
+let procOptions = ''
+const MODEL_RE = /^[A-Za-z0-9.\-\[\]]{2,48}$/
+const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+const MAX_IMAGES = 6
+const MAX_IMAGE_BASE64 = 8_000_000
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
+/** Nur geprüfte Werte erreichen die Kommandozeile. */
+function cleanOptions(o: unknown): ChatOptions {
+  const x = (o ?? {}) as Partial<ChatOptions>
+  return {
+    model: typeof x.model === 'string' && MODEL_RE.test(x.model) ? x.model : null,
+    effort: typeof x.effort === 'string' && EFFORTS.has(x.effort) ? x.effort : null
+  }
+}
 /** Läuft gerade ein Durchgang (zwischen Senden und "result")? */
 let busy = false
 /** Absichtlich beendete Prozesse: deren Ende ist kein Absturz (kommt oft erst, wenn schon der nächste läuft). */
@@ -54,7 +71,10 @@ function findClaude(): { cmd: string; shell: boolean } | null {
   return null
 }
 
-async function start(): Promise<ClaudeChatStartResult> {
+async function start(options: ChatOptions = { model: null, effort: null }): Promise<ClaudeChatStartResult> {
+  const wanted = JSON.stringify(options)
+  // Anderes Modell gewählt: den ruhenden Prozess beenden — der neue setzt das Gespräch fort (--resume).
+  if (proc && !busy && procOptions !== wanted) stop()
   if (proc) return { ok: true }
   const st = bridgeStatus()
   if (!st.running) return { ok: false, error: 'bridge-off' }
@@ -91,12 +111,16 @@ async function start(): Promise<ClaudeChatStartResult> {
     '--permission-mode', 'dontAsk',
     '--append-system-prompt-file', q(promptPath)
   ]
+  if (options.model) args.push('--model', options.model)
+  if (options.effort) args.push('--effort', options.effort)
   const resumedFrom = sessionId
   if (resumedFrom) args.push('--resume', resumedFrom)
 
   const env = { ...process.env }
   delete env['ELECTRON_RUN_AS_NODE']
   delete env['CLAUDECODE']
+  // Wartet ein Werkzeug auf die Zustimmung des Nutzers, soll Claude nicht vorher aufgeben.
+  env['MCP_TOOL_TIMEOUT'] = '600000'
 
   let child: ChildProcessWithoutNullStreams
   try {
@@ -105,6 +129,7 @@ async function start(): Promise<ClaudeChatStartResult> {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
   proc = child
+  procOptions = wanted
 
   let buf = ''
   let stderr = ''
@@ -156,7 +181,7 @@ async function start(): Promise<ClaudeChatStartResult> {
         text: 'Claude kennt diesen alten Chat nicht mehr — die Nachrichten bleiben sichtbar, Claude beginnt aber ohne Erinnerung daran.'
       })
       const line = pendingLine
-      void start().then((r) => {
+      void start(options).then((r) => {
         if (r.ok && proc && line) proc.stdin.write(line + '\n')
         else if (!r.ok) emit({ kind: 'exit', code: -1, stderr: r.error })
       })
@@ -191,10 +216,14 @@ export function initClaudeChat(windowGetter: () => BrowserWindow | null): void {
     if (proc && !busy) stop()
   })
 
-  ipcMain.handle(IPC.claudeChatSend, async (_e, text: string): Promise<ClaudeChatStartResult> => {
-    const r = await start()
+  ipcMain.handle(IPC.claudeChatSend, async (_e, text: string, options?: ChatOptions, images?: ChatImage[]): Promise<ClaudeChatStartResult> => {
+    const r = await start(cleanOptions(options))
     if (!r.ok || !proc) return r.ok ? { ok: false, error: 'start-failed' } : r
-    const line = JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: String(text) }] } })
+    const pictures = (Array.isArray(images) ? images : [])
+      .filter((i) => i && IMAGE_TYPES.has(i.mime) && typeof i.data === 'string' && i.data.length > 0 && i.data.length <= MAX_IMAGE_BASE64 && /^[A-Za-z0-9+/=]+$/.test(i.data))
+      .slice(0, MAX_IMAGES)
+      .map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } }))
+    const line = JSON.stringify({ type: 'user', message: { role: 'user', content: [...pictures, { type: 'text', text: String(text) }] } })
     pendingLine = line
     busy = true
     proc.stdin.write(line + '\n')

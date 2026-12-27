@@ -52,11 +52,6 @@ export type EncryptResult = { ok: true; bytes: Uint8Array } | { ok: false; error
 
 export type CompressResult = { ok: true; bytes: Uint8Array } | { ok: false; error: string }
 export type OfficeResult = { ok: true; bytes: Uint8Array; name: string } | { ok: false; error: string }
-export interface OcrRequest {
-  images: { bytes: Uint8Array }[]
-  lang: string
-}
-export type OcrResult = { ok: true; pages: Uint8Array[] } | { ok: false; error: string }
 
 /** Zustand der Claude-Steuerung (lokaler MCP-Server, nur 127.0.0.1). */
 export interface ClaudeBridgeStatus {
@@ -77,6 +72,8 @@ export interface ClaudeToolRequest {
   id: number
   tool: string
   args: Record<string, unknown>
+  /** Aufruf aus dem eingebauten Seitenfenster (dort gilt die gewählte Arbeitsweise). */
+  panel?: boolean
 }
 
 export type ClaudeToolContent =
@@ -112,7 +109,36 @@ export type ClaudeChatStartResult = { ok: true } | { ok: false; error: string }
 /** Ein Baustein einer Chat-Nachricht im Seitenfenster. */
 export type ChatBlock =
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; id: string; title: string; status: 'running' | 'ok' | 'error' }
+  /** Claudes Überlegungen (eingeklappt gezeigt). */
+  | { kind: 'thinking'; text: string }
+  /** Angehängtes Bild; `data` (Base64) ist im gespeicherten Verlauf leer. */
+  | { kind: 'image'; mime: string; data: string }
+  /** Im Dokument markierte Stelle, die der Nutzer zur Frage mitgegeben hat. */
+  | { kind: 'quote'; text: string; page: number }
+  | {
+      kind: 'tool'
+      id: string
+      title: string
+      /** denied = vom Nutzer abgelehnt oder durch „Nur lesen“ verhindert. */
+      status: 'running' | 'ok' | 'error' | 'denied'
+      /** Was Claude dem Werkzeug mitgegeben hat (JSON-Text, gekürzt). */
+      input?: string
+      /** Was das Werkzeug geantwortet hat (Text, gekürzt). */
+      result?: string
+    }
+
+/** Bild, das der Nutzer einer Nachricht beilegt. */
+export interface ChatImage {
+  mime: string
+  /** Base64 ohne Präfix. */
+  data: string
+}
+
+/** Womit Claude im Seitenfenster arbeitet (null = Voreinstellung von Claude Code). */
+export interface ChatOptions {
+  model: string | null
+  effort: string | null
+}
 
 export interface ChatMessage {
   id: number
@@ -149,11 +175,29 @@ export interface ClaudeMemory {
 export type ChatHistorySummary = Omit<ChatHistoryEntry, 'messages' | 'sessionId'> & { count: number }
 
 /** IPC-Kanalnamen zentral, damit Main und Preload sich nicht vertippen. */
+/** Geschütztes PDF für die Arbeit in der App entschlüsseln (über qpdf). */
+export interface UnlockRequest {
+  bytes: Uint8Array
+  password: string
+}
+
+export type UnlockResult =
+  /** Datei ist nicht verschlüsselt. */
+  | { status: 'plain' }
+  /** Entschlüsselt. 'password' = Öffnen-Passwort war nötig, 'restricted' = nur Rechteschutz. */
+  | { status: 'ok'; bytes: Uint8Array; protection: 'password' | 'restricted' }
+  /** Passwort fehlt oder ist falsch. */
+  | { status: 'need-password' }
+  | { status: 'no-qpdf' }
+  | { status: 'error'; error: string }
+
 export const IPC = {
   openPdf: 'dialog:openPdf',
   openPdfPath: 'file:openPdfPath',
   openFileEvent: 'app:openFile',
-  printHtml: 'app:printHtml',
+  printBegin: 'app:printBegin',
+  printPage: 'app:printPage',
+  printRun: 'app:printRun',
   setDirty: 'app:setDirty',
   openImages: 'dialog:openImages',
   savePdf: 'dialog:savePdf',
@@ -162,7 +206,10 @@ export const IPC = {
   encryptPdf: 'sidecar:encryptPdf',
   compressPdf: 'sidecar:compressPdf',
   convertOfficeToPdf: 'sidecar:convertOfficeToPdf',
-  ocrImages: 'sidecar:ocrImages',
+  unlockPdf: 'sidecar:unlockPdf',
+  systemFont: 'file:systemFont',
+  writePdfPath: 'file:writePdfPath',
+  openExternal: 'app:openExternal',
   winMinimize: 'win:minimize',
   winMaximizeToggle: 'win:maximizeToggle',
   winClose: 'win:close',

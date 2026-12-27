@@ -15,6 +15,7 @@ export default function StatusBar(): JSX.Element {
   const hasDoc = usePdfStore((s) => s.bytes !== null)
   const dirty = usePdfStore((s) => s.dirty)
   const pageSize = usePdfStore((s) => s.pageSize)
+  const protection = usePdfStore((s) => s.protection)
   const setModal = usePdfStore((s) => s.setModal)
   const claudeOn = useClaudeStore((s) => s.status?.running === true)
   const claudeBusy = useClaudeStore((s) => s.busyTool)
@@ -46,6 +47,22 @@ export default function StatusBar(): JSX.Element {
         >
           <span className={`h-2 w-2 rounded-full bg-success ${claudeBusy ? 'animate-ping' : ''}`} />
           {claudeBusy ? `Claude: ${claudeBusy}` : 'Claude-Steuerung'}
+        </button>
+      )}
+      {protection && (
+        <button
+          type="button"
+          onClick={() => setModal('security')}
+          title={
+            (protection === 'password'
+              ? 'Das Original ist mit einem Passwort geschützt.'
+              : 'Das Original ist mit Einschränkungen (z. B. Bearbeiten, Drucken) versehen — bitte die Rechte des Urhebers beachten.') +
+            ' Die App arbeitet mit einer ungeschützten Kopie; gespeicherte Kopien sind ungeschützt. Klicken, um neu zu verschlüsseln.'
+          }
+          className="flex items-center gap-1.5 rounded px-1.5 text-[#c8ccd2] hover:bg-chrome-700"
+        >
+          <Icon name="encrypt-lock" size={13} />
+          {protection === 'password' ? 'Original passwortgeschützt' : 'Original mit Einschränkungen'}
         </button>
       )}
       {dirty && (

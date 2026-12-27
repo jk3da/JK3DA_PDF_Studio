@@ -156,7 +156,7 @@ function waitForRenderer(): Promise<boolean> {
   })
 }
 
-async function callRenderer(tool: string, args: Record<string, unknown>): Promise<ClaudeToolResponse> {
+async function callRenderer(tool: string, args: Record<string, unknown>, panel = false): Promise<ClaudeToolResponse> {
   const id = nextId++
   if (!(await waitForRenderer())) {
     return { id, isError: true, content: [{ type: 'text', text: 'JK3DA PDF Studio is still loading — try again in a moment.' }] }
@@ -174,7 +174,7 @@ async function callRenderer(tool: string, args: Record<string, unknown>): Promis
       clearTimeout(timer)
       resolvePromise(r)
     })
-    const req: ClaudeToolRequest = { id, tool, args }
+    const req: ClaudeToolRequest = { id, tool, args, panel }
     win.webContents.send(IPC.claudeRequest, req)
   })
 }
@@ -212,7 +212,7 @@ async function handleRpc(msg: RpcMessage, panel = false): Promise<unknown | unde
         return reply({ content: r.content, isError: r.isError === true })
       }
       if (!CLAUDE_TOOLS.some((t) => t.name === name)) return fail(-32602, `Unknown tool: ${name}`)
-      const r = await callRenderer(name, args)
+      const r = await callRenderer(name, args, panel)
       return reply({ content: r.content, isError: r.isError === true })
     }
     default:

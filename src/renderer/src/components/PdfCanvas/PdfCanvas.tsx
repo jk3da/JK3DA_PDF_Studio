@@ -2,6 +2,11 @@ import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react
 import { pdfjs as pdfjsLib } from '../../lib/pdf/pdfjs'
 import PdfPage from './PdfPage'
 import { usePdfStore } from '../../lib/state/store'
+import { SCROLL_ID, showPage } from '../../lib/view/navigate'
+import { useNearWatch } from '../../lib/view/nearWatch'
+
+/** Solange die erste Seite noch nicht gelesen ist: A4 annehmen. */
+const A4 = { w: 595, h: 842 }
 
 export default function PdfCanvas(): JSX.Element {
   const bytes = usePdfStore((s) => s.bytes)
@@ -22,15 +27,25 @@ export default function PdfCanvas(): JSX.Element {
 
   const docRef = useRef<typeof doc>(null)
   const containerRef = useRef<HTMLDivElement>(null)
-  const pan = useRef<{ x: number; y: number; sl: number; st: number } | null>(null)
+  const pan = useRef<{ x: number; y: number; sl: number; st: number; link: HTMLElement | null; button: number } | null>(null)
+  /** Tab, dessen Dokument zuletzt angezeigt wurde (gleicher Tab = Ansicht behalten). */
+  const shownTab = useRef<string | null>(null)
+
+  // Ein gemeinsamer Beobachter sagt jeder Seite, ob sie nahe am sichtbaren Bereich liegt.
+  // Eine Bildschirmhöhe Vorlauf nach oben und unten: beim Scrollen ist die Seite schon da.
+  const watch = useNearWatch(containerRef, '100% 50%')
 
   useEffect(() => {
     if (!bytes) {
       setDoc(null)
+      shownTab.current = null
       return
     }
     let cancelled = false
-    setStatus('Lade Dokument …')
+    // Nur beim Öffnen und beim Tab-Wechsel melden. Wird dasselbe Dokument nach einer
+    // Änderung neu geladen, bleibt die Meldung des Vorgangs stehen ("… fertig", "Rückgängig").
+    const announce = shownTab.current !== usePdfStore.getState().activeTabId
+    if (announce) setStatus('Lade Dokument …')
     const task = pdfjsLib.getDocument({ data: bytes.slice(0) })
     task.promise
       .then((loaded) => {
@@ -38,11 +53,16 @@ export default function PdfCanvas(): JSX.Element {
           void loaded.destroy()
           return
         }
-        docRef.current?.destroy()
+        // Das bisherige Dokument bleibt sichtbar, bis das neue steht — und wird erst
+        // freigegeben, wenn die Seiten umgestellt sind (kein leerer Zwischenzustand).
+        const old = docRef.current
         docRef.current = loaded
         setDoc(loaded)
+        if (old) window.setTimeout(() => void old.destroy(), 400)
         setNumPages(loaded.numPages)
-        setStatus(`Bereit · ${loaded.numPages} Seite(n)`)
+        // Nach dem Löschen von Seiten kann die gemerkte Seite hinter dem Ende liegen.
+        if (usePdfStore.getState().currentPage > loaded.numPages) setCurrentPage(loaded.numPages)
+        if (announce) setStatus(`Bereit · ${loaded.numPages} Seite(n)`)
         void loaded.getPage(1).then((p) => {
           const v = p.getViewport({ scale: 1 })
           setPageSize({ w: v.width, h: v.height })
@@ -55,7 +75,7 @@ export default function PdfCanvas(): JSX.Element {
       cancelled = true
       void task.destroy()
     }
-  }, [bytes, setDoc, setNumPages, setStatus])
+  }, [bytes, setDoc, setNumPages, setStatus, setCurrentPage, setPageSize])
 
   useEffect(() => {
     return () => {
@@ -65,18 +85,21 @@ export default function PdfCanvas(): JSX.Element {
   }, [])
 
   // Tab-Wechsel: zur zuletzt angesehenen Seite zurück, sobald das Dokument steht.
+  // Wird dasselbe Dokument nach einer Änderung neu geladen, bleibt die Ansicht, wo sie ist.
   useEffect(() => {
     if (!doc) return
-    const target = usePdfStore.getState().scrollToPage
+    const st = usePdfStore.getState()
+    const sameTab = shownTab.current === st.activeTabId
+    shownTab.current = st.activeTabId
+    const target = st.scrollToPage
+    if (target) st.setScrollToPage(null)
+    if (sameTab) return
     if (!target) {
       containerRef.current?.scrollTo({ top: 0 })
       return
     }
-    usePdfStore.getState().setScrollToPage(null)
-    requestAnimationFrame(() => {
-      if (usePdfStore.getState().layoutMode === 'single') usePdfStore.getState().setCurrentPage(target)
-      else document.getElementById(`pdf-page-${target}`)?.scrollIntoView({ block: 'start' })
-    })
+    const page = Math.min(target, doc.numPages)
+    requestAnimationFrame(() => showPage(page))
   }, [doc])
 
   // Strg+Mausrad zoomt; im Einzelseiten-Modus blättert das Rad an den Seitenrändern.
@@ -129,18 +152,45 @@ export default function PdfCanvas(): JSX.Element {
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
-    const onScroll = (): void => {
-      const mid = el.scrollTop + el.clientHeight / 2
+    let frame = 0
+    const measure = (): void => {
+      frame = 0
+      const mode = usePdfStore.getState().layoutMode
+      if (mode === 'single') return
+      const box = el.getBoundingClientRect()
+      const mid = box.top + box.height / 2
       const pages = el.querySelectorAll<HTMLElement>('[data-page]')
-      for (const p of pages) {
-        if (p.offsetTop <= mid && p.offsetTop + p.offsetHeight >= mid) {
-          setCurrentPage(Number(p.dataset.page))
-          break
+      let found: HTMLElement | undefined
+      if (mode === 'continuous') {
+        // Seiten stehen untereinander: die erste, deren Unterkante die Mitte erreicht, ist die aktuelle.
+        let lo = 0
+        let hi = pages.length - 1
+        while (lo < hi) {
+          const m = (lo + hi) >> 1
+          if (pages[m].getBoundingClientRect().bottom < mid) lo = m + 1
+          else hi = m
+        }
+        found = pages[lo]
+      } else {
+        for (const p of pages) {
+          const r = p.getBoundingClientRect()
+          if (r.top <= mid && r.bottom >= mid) {
+            found = p
+            break
+          }
         }
       }
+      if (found) setCurrentPage(Number(found.dataset['page']))
+    }
+    // Höchstens einmal je Bild messen — auch bei sehr langen Dokumenten flüssig.
+    const onScroll = (): void => {
+      if (!frame) frame = requestAnimationFrame(measure)
     }
     el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      if (frame) cancelAnimationFrame(frame)
+    }
   }, [setCurrentPage, doc])
 
   const pageNumbers =
@@ -162,7 +212,8 @@ export default function PdfCanvas(): JSX.Element {
     const el = containerRef.current
     if (!el) return
     if (middle) e.preventDefault()
-    pan.current = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop }
+    const link = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-pdf-link]') : null
+    pan.current = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop, link, button: e.button }
     el.setPointerCapture(e.pointerId)
   }
   const onPanMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
@@ -173,8 +224,12 @@ export default function PdfCanvas(): JSX.Element {
     el.scrollTop = p.st - (e.clientY - p.y)
   }
   const onPanUp = (e: ReactPointerEvent<HTMLDivElement>): void => {
+    const p = pan.current
     pan.current = null
-    containerRef.current?.releasePointerCapture(e.pointerId)
+    const el = containerRef.current
+    if (el?.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId)
+    // Hand-Werkzeug: ein Klick ohne Ziehen auf einem Link folgt dem Link.
+    if (p?.link && p.button === 0 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) p.link.click()
   }
 
   return (
@@ -185,9 +240,13 @@ export default function PdfCanvas(): JSX.Element {
       onPointerDown={onPanDown}
       onPointerMove={onPanMove}
       onPointerUp={onPanUp}
+      id={SCROLL_ID}
       data-testid="pdf-scroll"
     >
-      {doc && pageNumbers.map((n) => <PdfPage key={`p${n}-of${doc.numPages}`} pdf={doc} pageNumber={n} zoom={zoom} />)}
+      {doc &&
+        pageNumbers.map((n) => (
+          <PdfPage key={`p${n}-of${doc.numPages}`} pdf={doc} pageNumber={n} zoom={zoom} estimate={pageSize ?? A4} watch={watch} />
+        ))}
     </div>
   )
 }

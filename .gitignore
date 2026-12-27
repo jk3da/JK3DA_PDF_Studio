@@ -12,3 +12,4 @@ Thumbs.db
 resources/bin/win/*
 !resources/bin/win/.gitkeep
 !resources/bin/win/BINARIES.md
+!resources/bin/win/tesseract-LICENSE.txt

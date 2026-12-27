@@ -29,8 +29,8 @@ export interface RunResult {
   stderr: string
 }
 
-/** Führt eine Sidecar-Binary aus und sammelt stdout/stderr. */
-export function runBinary(name: string, args: string[]): Promise<RunResult> {
+/** Führt eine Sidecar-Binary aus und sammelt stdout/stderr. `stdin` wird (falls gesetzt) hineingeschrieben. */
+export function runBinary(name: string, args: string[], stdin?: string): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const bin = resolveBinary(name)
     if (!bin) {
@@ -43,6 +43,9 @@ export function runBinary(name: string, args: string[]): Promise<RunResult> {
     child.stdout.on('data', (d: Buffer) => (stdout += d.toString()))
     child.stderr.on('data', (d: Buffer) => (stderr += d.toString()))
     child.on('error', reject)
+    // Fehler beim Schreiben (Prozess schon beendet) nicht als unbehandelte Ausnahme durchreichen.
+    child.stdin.on('error', () => undefined)
+    child.stdin.end(stdin ?? '')
     child.on('close', (code) => resolve({ code: code ?? -1, stdout, stderr }))
   })
 }

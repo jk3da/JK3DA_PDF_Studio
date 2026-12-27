@@ -17,13 +17,17 @@ import { printDocument } from './lib/pdf/print'
 import { createFromImages } from './lib/pdf/fromImages'
 import { applyRedactionToDoc } from './lib/pdf/redactApply'
 import { applyCropToDoc } from './lib/pdf/crop'
-import { loadRecents, addRecent, openRecentFile } from './lib/recents'
+import { loadRecents } from './lib/recents'
+import { openPdfBytes, openRecentFile } from './lib/pdf/open'
+import PasswordModal from './components/modals/PasswordModal'
 import SignatureModal from './components/modals/SignatureModal'
 import FormsModal from './components/modals/FormsModal'
 import SecurityModal from './components/modals/SecurityModal'
 import ClaudeModal from './components/modals/ClaudeModal'
 import { connectClaudeBridge } from './lib/claude/tools'
 import { connectClaudeChat } from './lib/claude/chat'
+import { showPage } from './lib/view/navigate'
+import { stepHit } from './lib/search/search'
 
 // Werkzeug-Schnelltasten (Acrobat-Stil, an deutsche Labels angelehnt).
 const TOOL_KEYS: Record<string, ToolId> = {
@@ -42,13 +46,7 @@ const TOOL_KEYS: Record<string, ToolId> = {
 }
 
 /** Seiten-Navigation, layout-bewusst (Einzelseite blättert, sonst Scroll-Sprung). */
-function goPage(n: number): void {
-  const st = usePdfStore.getState()
-  if (!st.bytes) return
-  const c = Math.min(Math.max(1, n), st.numPages || 1)
-  if (st.layoutMode === 'single') st.setCurrentPage(c)
-  else document.getElementById(`pdf-page-${c}`)?.scrollIntoView({ block: 'start' })
-}
+const goPage = (n: number): void => showPage(n)
 import AboutModal from './components/modals/AboutModal'
 import ShortcutsModal from './components/modals/ShortcutsModal'
 import WatermarkModal from './components/modals/WatermarkModal'
@@ -57,6 +55,9 @@ import PlacementGhost from './components/shell/PlacementGhost'
 import TextSelectionPopover from './components/shell/TextSelectionPopover'
 import AnnoContextMenu from './components/shell/AnnoContextMenu'
 import { editAnnotation, runAnnoAction } from './lib/annotations/actions'
+
+/** Ob die Willkommens-PDF in diesem Programmlauf schon gezeigt wurde. */
+let welcomeShown = false
 
 export default function App(): JSX.Element {
   const setDocument = usePdfStore((s) => s.setDocument)
@@ -68,22 +69,18 @@ export default function App(): JSX.Element {
   const numPages = usePdfStore((s) => s.numPages)
   const hasRedactMarks = usePdfStore((s) => s.annotations.some((a) => a.type === 'redact'))
   const hasCropMarks = usePdfStore((s) => s.annotations.some((a) => a.type === 'crop'))
+  const task = usePdfStore((s) => s.task)
 
   const handleOpen = useCallback(async () => {
     setStatus('Öffne Datei …')
     const result = await window.jk3da.openPdf()
-    if (result) {
-      setDocument(result.bytes, result.name, result.path)
-      addRecent(result.path, result.name)
-    } else setStatus('Bereit')
-  }, [setDocument, setStatus])
+    if (result) await openPdfBytes(result.bytes, result.name, result.path)
+    else setStatus('Bereit')
+  }, [setStatus])
 
   // Von außen geöffnete Dateien (Doppelklick / zweite Instanz).
   useEffect(() => {
-    return window.jk3da.onOpenFile((f) => {
-      usePdfStore.getState().setDocument(f.bytes, f.name, f.path)
-      addRecent(f.path, f.name)
-    })
+    return window.jk3da.onOpenFile((f) => void openPdfBytes(f.bytes, f.name, f.path))
   }, [])
 
   // Claude-Steuerung: Tool-Aufrufe aus dem lokalen MCP-Server annehmen.
@@ -104,8 +101,9 @@ export default function App(): JSX.Element {
     const pdf = files.find((f) => f.name.toLowerCase().endsWith('.pdf'))
     const store = usePdfStore.getState()
     if (pdf) {
-      const buf = new Uint8Array(await pdf.arrayBuffer())
-      store.setDocument(buf, pdf.name)
+      // Mit Pfad öffnen: so landet die Datei in "Zuletzt verwendet" und wird nicht doppelt geöffnet.
+      const path = window.jk3da.pathForFile(pdf) || null
+      await openPdfBytes(new Uint8Array(await pdf.arrayBuffer()), pdf.name, path)
       return
     }
     const imgs = files.filter((f) => /\.(png|jpe?g)$/i.test(f.name))
@@ -119,11 +117,16 @@ export default function App(): JSX.Element {
     }
   }, [])
 
+  // Willkommens-PDF: genau einmal je Programmstart — und nur, solange noch nichts geöffnet ist
+  // (nicht erneut, wenn die Anzeige nach einem Fehler neu aufgebaut wird).
   useEffect(() => {
+    if (welcomeShown) return
     let cancelled = false
     createWelcomePdf()
       .then((bytes) => {
-        if (!cancelled) setDocument(bytes, 'Willkommen.pdf')
+        if (cancelled || welcomeShown) return
+        welcomeShown = true
+        if (usePdfStore.getState().tabs.length === 0) setDocument(bytes, 'Willkommen.pdf')
       })
       .catch(() => {
         if (!cancelled) setStatus('Konnte Willkommens-PDF nicht erzeugen.')
@@ -151,7 +154,7 @@ export default function App(): JSX.Element {
 
       // Datei / Bearbeiten
       if (ctrl && k === 'o') { e.preventDefault(); void handleOpen(); return }
-      if (ctrl && k === 's') { e.preventDefault(); void saveCurrentDocument(); return } // Strg+S und Strg+Umschalt+S
+      if (ctrl && k === 's') { e.preventDefault(); void saveCurrentDocument({ as: e.shiftKey }); return } // Strg+S speichern, Strg+Umschalt+S speichern unter
       if (ctrl && k === 'p') { e.preventDefault(); if (hasDocNow) void printDocument(); return }
       if (ctrl && k === 'w') {
         e.preventDefault()
@@ -183,6 +186,8 @@ export default function App(): JSX.Element {
       if (ctrl && e.key === '1') { e.preventDefault(); store.resetZoom(); return }
       if (ctrl && e.key === '2') { e.preventDefault(); store.requestFit('width'); return }
       if (e.key === 'F11') { e.preventDefault(); void window.jk3da.toggleFullscreen(); return }
+      // Suche: F3 / Strg+G = nächster Treffer, mit Umschalt = vorheriger (Browser-/Acrobat-Standard)
+      if (e.key === 'F3' || (ctrl && k === 'g')) { e.preventDefault(); stepHit(e.shiftKey ? -1 : 1); return }
 
       // In Eingabefeldern: nur Esc entfokussiert, Rest normal tippen lassen.
       if (typing) {
@@ -366,6 +371,25 @@ export default function App(): JSX.Element {
             </div>
           )}
 
+          {task && (
+            <div className="absolute bottom-14 left-1/2 z-40 flex w-[340px] -translate-x-1/2 flex-col gap-1.5 rounded-panel border border-chrome-600 bg-chrome-900/95 px-3 py-2 text-ui-sm text-[#c8ccd2] shadow-lg backdrop-blur" data-testid="task">
+              <div className="flex items-center gap-2">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+                <span className="flex-1 truncate">
+                  {task.label}: {task.total > 0 ? `Seite ${Math.min(task.done + 1, task.total)} von ${task.total}` : 'läuft …'}
+                </span>
+                {task.cancel && (
+                  <button type="button" onClick={task.cancel} className="rounded-control border border-chrome-500 px-2 py-0.5 text-ui-sm text-ink hover:bg-chrome-700">
+                    Abbrechen
+                  </button>
+                )}
+              </div>
+              <div className="h-1 overflow-hidden rounded-full bg-chrome-600">
+                <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${task.total > 0 ? Math.round((task.done / task.total) * 100) : 0}%` }} />
+              </div>
+            </div>
+          )}
+
           {hasDoc && (
             <div className="pointer-events-none absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-panel border border-chrome-600 bg-chrome-900/90 px-3 py-1.5 text-ui-sm text-[#c8ccd2] backdrop-blur">
               <Icon name="hand-pan" size={15} /> Seite {currentPage} von {numPages}
@@ -390,6 +414,7 @@ export default function App(): JSX.Element {
       {modal === 'watermark' && <WatermarkModal />}
       {modal === 'headerFooter' && <HeaderFooterModal />}
       {modal === 'claude' && <ClaudeModal />}
+      <PasswordModal />
     </div>
   )
 }

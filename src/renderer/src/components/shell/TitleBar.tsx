@@ -12,7 +12,8 @@ import { compressDocument } from '../../lib/pdf/optimize'
 import { importOfficeAsPdf } from '../../lib/pdf/convert'
 import { runOcr } from '../../lib/pdf/ocr'
 import { printDocument } from '../../lib/pdf/print'
-import { loadRecents, openRecentFile } from '../../lib/recents'
+import { loadRecents } from '../../lib/recents'
+import { openRecentFile } from '../../lib/pdf/open'
 
 interface MItem {
   label?: string
@@ -58,7 +59,8 @@ export default function TitleBar({ onOpen }: { onOpen: () => void }): JSX.Elemen
               { divider: true } as MItem
             ]
           : []),
-        { label: 'Speichern unter…', icon: 'save', sc: 'Strg+S', onClick: () => void saveCurrentDocument(), disabled: dis },
+        { label: 'Speichern', icon: 'save', sc: 'Strg+S', onClick: () => void saveCurrentDocument(), disabled: dis },
+        { label: 'Speichern unter…', icon: 'save', sc: 'Strg+Umschalt+S', onClick: () => void saveCurrentDocument({ as: true }), disabled: dis },
         { label: 'Drucken…', icon: 'print', sc: 'Strg+P', onClick: () => void printDocument(), disabled: dis },
         { divider: true },
         { label: 'Export → PNG…', icon: 'export-image', onClick: () => void exportToImages('png'), disabled: dis },
@@ -128,8 +130,9 @@ export default function TitleBar({ onOpen }: { onOpen: () => void }): JSX.Elemen
         { label: 'Office-Datei importieren… (nativ)', icon: 'import-office', onClick: () => void importOfficeAsPdf() },
         { label: 'Komprimieren – E-Book (nativ)', icon: 'compress', onClick: () => void compressDocument('ebook'), disabled: dis },
         { label: 'Komprimieren – Bildschirm (nativ)', icon: 'compress', onClick: () => void compressDocument('screen'), disabled: dis },
-        { label: 'OCR – Deutsch (nativ)', icon: 'ocr', onClick: () => void runOcr('deu'), disabled: dis },
-        { label: 'OCR – Englisch (nativ)', icon: 'ocr', onClick: () => void runOcr('eng'), disabled: dis },
+        { label: 'Texterkennung (OCR) – Deutsch', icon: 'ocr', onClick: () => void runOcr('deu'), disabled: dis },
+        { label: 'Texterkennung (OCR) – Englisch', icon: 'ocr', onClick: () => void runOcr('eng'), disabled: dis },
+        { label: 'Texterkennung (OCR) – Deutsch + Englisch', icon: 'ocr', onClick: () => void runOcr('deu+eng'), disabled: dis },
         { divider: true },
         { label: 'Claude-Steuerung…', icon: 'link', onClick: () => s().setModal('claude') }
       ]

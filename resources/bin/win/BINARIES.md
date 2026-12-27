@@ -11,18 +11,17 @@ Die App sucht **exakt diese Dateinamen** in diesem Ordner:
 |---|---|---|---|
 | Verschlüsselung / Passwort / Rechte | `qpdf.exe` (+ ggf. Begleit-DLLs aus dem qpdf-`bin`) | qpdf Release (GitHub `qpdf/qpdf`) | Datei → Sicherheit & Metadaten |
 | Komprimieren / PDF-A | `gswin64c.exe` | Ghostscript (AGPL/GPL Release) | Werkzeuge → Komprimieren |
-| OCR (durchsuchbar) | `tesseract.exe` **+ Ordner `tessdata/`** mit `deu.traineddata`, `eng.traineddata` | UB-Mannheim Tesseract-Build | Werkzeuge → OCR |
 | Office ↔ PDF | `soffice.exe` (portable LibreOffice; ggf. ganzes `program/` daneben) | LibreOffice (portable) | Werkzeuge → Office importieren |
 
 ## Hinweise
 - **qpdf**: Die `qpdf.exe` braucht die DLLs aus ihrem Original-`bin`-Ordner. Am einfachsten den
   ganzen qpdf-`bin`-Inhalt hierher kopieren.
-- **tesseract**: Der Ordner `tessdata/` muss **neben** `tesseract.exe` liegen. Sprachdateien
-  (`deu`, `eng`, …) dort hineinlegen. Aufruf: `tesseract in.png out -l deu pdf`.
+- **Texterkennung (OCR)** braucht kein Programm hier: sie ist in die App eingebaut (WebAssembly,
+  Sprachdaten Deutsch und Englisch liegen bei).
 - **soffice**: Portable LibreOffice mitsamt seinem `program/`-Verzeichnis. `soffice.exe` muss
   direkt hier liegen (oder Pfad in `src/main/sidecars/index.ts` anpassen). Aufruf:
   `soffice --headless --convert-to pdf --outdir <tmp> <datei>`.
-- **Lizenzen**: qpdf/Ghostscript/Tesseract/LibreOffice sind frei (AGPL/GPL/Apache/MPL). Für den
+- **Lizenzen**: qpdf/Ghostscript/LibreOffice sind frei (AGPL/GPL/Apache/MPL). Für den
   privaten Gebrauch unkritisch; bei Weitergabe die jeweiligen Lizenztexte beilegen.
 - Beim Packaging kopiert electron-builder `resources/bin/` nach `resources/bin/` ins Paket
   (siehe `electron-builder.yml` → `extraResources`), also landen die Binaries automatisch mit.

@@ -11,7 +11,8 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     title: 'Datei',
     rows: [
       { keys: ['Strg', 'O'], label: 'Öffnen' },
-      { keys: ['Strg', 'S'], label: 'Speichern unter' },
+      { keys: ['Strg', 'S'], label: 'Speichern' },
+      { keys: ['Strg', 'Umschalt', 'S'], label: 'Speichern unter' },
       { keys: ['Strg', 'P'], label: 'Drucken' },
       { keys: ['Strg', 'W'], label: 'Tab schließen' },
       { keys: ['Strg', 'Tab'], label: 'Nächster Tab' }
@@ -51,7 +52,11 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     rows: [
       { keys: ['Bild ↑/↓'], label: 'Vorherige / nächste Seite' },
       { keys: ['Pos1 / Ende'], label: 'Erste / letzte Seite' },
-      { keys: ['Strg', 'F'], label: 'Im Dokument suchen' }
+      { keys: ['Strg', 'F'], label: 'Im Dokument suchen' },
+      { keys: ['Enter'], label: 'Nächster Suchtreffer (im Suchfeld)' },
+      { keys: ['Umschalt', 'Enter'], label: 'Vorheriger Suchtreffer' },
+      { keys: ['F3'], label: 'Nächster Treffer (Umschalt = vorheriger)' },
+      { keys: ['Klick auf Link'], label: 'Link folgen (Web-Adressen nach Rückfrage)' }
     ]
   },
   {

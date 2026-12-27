@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
 import { join, basename } from 'node:path'
-import { readFile, writeFile, rm, mkdir } from 'node:fs/promises'
+import { readFile, writeFile, rm, mkdir, rename, mkdtemp } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import {
@@ -14,9 +15,11 @@ import {
   type ImageInput,
   type CompressResult,
   type OfficeResult,
-  type OcrRequest,
-  type OcrResult
+  type UnlockRequest,
+  type UnlockResult
 } from '../shared/types'
+import { SYSTEM_FONT_FILES } from '../shared/systemFonts'
+import { buildPrintHtml } from '../shared/printHtml'
 import { toolAvailable, runBinary } from './sidecars'
 import { initClaudeBridge, shutdownClaudeBridge } from './claude/bridge'
 import { initClaudeChat, shutdownClaudeChat } from './claude/chat'
@@ -27,6 +30,24 @@ const isDev = !!process.env['ELECTRON_RENDERER_URL']
 let mainWindow: BrowserWindow | null = null
 /** Ungespeicherte Änderungen? Wird vom Renderer gemeldet (app:setDirty). */
 let rendererDirty = false
+/**
+ * Dateien, die in dieser Sitzung über den Speichern-Dialog angelegt wurden. Nur
+ * dorthin darf "Speichern" direkt schreiben — nie stillschweigend ins Original.
+ */
+const ownFiles = new Set<string>()
+const fileKey = (p: string): string => p.toLowerCase()
+
+/** Erst in eine Nachbardatei schreiben, dann umbenennen: ein Absturz hinterlässt keine halbe PDF. */
+async function writeAtomic(filePath: string, bytes: Uint8Array): Promise<void> {
+  const tmp = `${filePath}.${process.pid}.tmp`
+  try {
+    await writeFile(tmp, Buffer.from(bytes))
+    await rename(tmp, filePath)
+  } catch (e) {
+    await rm(tmp, { force: true }).catch(() => undefined)
+    throw e
+  }
+}
 
 /** Liest eine PDF und schiebt sie als Open-Event in den Renderer. */
 async function openPathInWindow(win: BrowserWindow, filePath: string): Promise<void> {
@@ -64,7 +85,10 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // Seiten werden auch im Hintergrund gerendert (Export, Schwärzen, Drucken, Claude):
+      // Ohne das bleibt die Arbeit stehen, sobald das Fenster minimiert oder verdeckt ist.
+      backgroundThrottling: false
     }
   })
 
@@ -159,24 +183,52 @@ function registerIpc(): void {
     }
   })
 
-  // Druck: fertiges HTML (Seiten-Bilder) in unsichtbarem Fenster + System-Dialog.
-  ipcMain.handle(IPC.printHtml, async (_e, html: string): Promise<boolean> => {
-    const tmp = join(tmpdir(), `jk3da-print-${Date.now()}-${Math.floor(Math.random() * 1e6)}.html`)
+  // Druck: Die Seiten kommen einzeln als Bilder (so bleibt der Speicherbedarf auch bei
+  // langen Dokumenten klein), werden in einen Temp-Ordner gelegt und über ein unsichtbares
+  // Fenster an den System-Druckdialog gegeben.
+  const printJobs = new Map<string, { dir: string; files: string[] }>()
+  const dropPrintJob = async (id: string): Promise<void> => {
+    const job = printJobs.get(id)
+    printJobs.delete(id)
+    if (job) await rm(job.dir, { recursive: true, force: true }).catch(() => undefined)
+  }
+
+  ipcMain.handle(IPC.printBegin, async (): Promise<string> => {
+    const id = randomUUID()
+    printJobs.set(id, { dir: await mkdtemp(join(tmpdir(), 'jk3da-print-')), files: [] })
+    return id
+  })
+
+  ipcMain.handle(IPC.printPage, async (_e, p: { id: string; jpg: Uint8Array }): Promise<boolean> => {
+    const job = printJobs.get(p?.id)
+    if (!job) return false
+    const file = `seite-${job.files.length + 1}.jpg`
+    await writeFile(join(job.dir, file), Buffer.from(p.jpg))
+    job.files.push(file)
+    return true
+  })
+
+  // print: false = Auftrag verwerfen (Abbruch/Fehler im Renderer).
+  ipcMain.handle(IPC.printRun, async (_e, p: { id: string; print: boolean }): Promise<boolean> => {
+    const job = printJobs.get(p?.id)
+    if (!job) return false
+    if (!p.print || job.files.length === 0) {
+      await dropPrintJob(p.id)
+      return false
+    }
     const w = new BrowserWindow({ show: false })
     try {
-      await writeFile(tmp, html, 'utf8')
-      await w.loadFile(tmp)
+      const html = join(job.dir, 'druck.html')
+      await writeFile(html, buildPrintHtml(job.files.map((file) => ({ file }))), 'utf8')
+      await w.loadFile(html)
       return await new Promise<boolean>((resolve) => {
-        w.webContents.print({ silent: false, printBackground: true }, (ok) => {
-          resolve(ok)
-          w.destroy()
-          void rm(tmp, { force: true }).catch(() => undefined)
-        })
+        w.webContents.print({ silent: false, printBackground: true }, (ok) => resolve(ok))
       })
     } catch {
-      w.destroy()
-      await rm(tmp, { force: true }).catch(() => undefined)
       return false
+    } finally {
+      if (!w.isDestroyed()) w.destroy()
+      await dropPrintJob(p.id)
     }
   })
 
@@ -205,10 +257,37 @@ function registerIpc(): void {
         filters: [{ name: 'PDF-Dokumente', extensions: ['pdf'] }]
       })
       if (canceled || !filePath) return null
-      await writeFile(filePath, Buffer.from(payload.bytes))
+      await writeAtomic(filePath, payload.bytes)
+      ownFiles.add(fileKey(filePath))
       return { path: filePath, name: basename(filePath) }
     }
   )
+
+  // "Speichern" ohne Dialog: nur in Dateien, die diese Sitzung selbst angelegt hat.
+  ipcMain.handle(
+    IPC.writePdfPath,
+    async (_e, payload: { path: string; bytes: Uint8Array }): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (typeof payload?.path !== 'string' || !ownFiles.has(fileKey(payload.path))) return { ok: false, error: 'Ziel unbekannt' }
+      try {
+        await writeAtomic(payload.path, payload.bytes)
+        return { ok: true }
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) }
+      }
+    }
+  )
+
+  // Link aus einem PDF im Standardprogramm öffnen — nur Web- und Mail-Adressen, nie Dateien oder Programme.
+  ipcMain.handle(IPC.openExternal, async (_e, raw: string): Promise<boolean> => {
+    try {
+      const u = new URL(String(raw))
+      if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'mailto:') return false
+      await shell.openExternal(u.href)
+      return true
+    } catch {
+      return false
+    }
+  })
 
   // Batch-Export (z. B. Aufteilen in Einzelseiten): Zielordner wählen, alle schreiben.
   ipcMain.handle(
@@ -266,6 +345,45 @@ function registerIpc(): void {
     }
   })
 
+  // Geschütztes PDF entschlüsseln (Öffnen-Passwort oder reiner Rechteschutz) via qpdf.
+  // Das Passwort geht über stdin, nicht über die Kommandozeile.
+  ipcMain.handle(IPC.unlockPdf, async (_e, req: UnlockRequest): Promise<UnlockResult> => {
+    if (!toolAvailable('qpdf')) return { status: 'no-qpdf' }
+    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`
+    const inPath = join(tmpdir(), `jk3da-unlock-in-${stamp}.pdf`)
+    const outPath = join(tmpdir(), `jk3da-unlock-out-${stamp}.pdf`)
+    const pw = req.password ?? ''
+    const pwArgs = pw ? ['--password-file=-'] : []
+    const stdin = pw ? `${pw}\n` : undefined
+    try {
+      await writeFile(inPath, Buffer.from(req.bytes))
+      // 0 = Passwort nötig/falsch · 2 = nicht verschlüsselt · 3 = verschlüsselt, Passwort passt
+      const check = await runBinary('qpdf', ['--requires-password', ...pwArgs, inPath], stdin)
+      if (check.code === 2) return { status: 'plain' }
+      if (check.code === 0) return { status: 'need-password' }
+      if (check.code !== 3) return { status: 'error', error: check.stderr.trim() || `qpdf exit ${check.code}` }
+      const res = await runBinary('qpdf', ['--decrypt', ...pwArgs, inPath, outPath], stdin)
+      if (!existsSync(outPath)) return { status: 'error', error: res.stderr.trim() || `qpdf exit ${res.code}` }
+      return { status: 'ok', bytes: new Uint8Array(await readFile(outPath)), protection: pw ? 'password' : 'restricted' }
+    } catch (e) {
+      return { status: 'error', error: e instanceof Error ? e.message : String(e) }
+    } finally {
+      await rm(inPath, { force: true }).catch(() => undefined)
+      await rm(outPath, { force: true }).catch(() => undefined)
+    }
+  })
+
+  // Windows-Systemschrift zum Einbetten lesen (nur Dateinamen aus der festen Liste).
+  ipcMain.handle(IPC.systemFont, async (_e, file: string): Promise<Uint8Array | null> => {
+    if (typeof file !== 'string' || !SYSTEM_FONT_FILES.includes(file)) return null
+    try {
+      const dir = join(process.env['WINDIR'] ?? process.env['SystemRoot'] ?? 'C:\\Windows', 'Fonts')
+      return new Uint8Array(await readFile(join(dir, file)))
+    } catch {
+      return null
+    }
+  })
+
   // Komprimieren via Ghostscript.
   ipcMain.handle(
     IPC.compressPdf,
@@ -319,30 +437,6 @@ function registerIpc(): void {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     } finally {
       await rm(outDir, { recursive: true, force: true }).catch(() => undefined)
-    }
-  })
-
-  // OCR: pro Bild eine durchsuchbare Ein-Seiten-PDF via Tesseract.
-  ipcMain.handle(IPC.ocrImages, async (_e, payload: OcrRequest): Promise<OcrResult> => {
-    if (!toolAvailable('tesseract')) return { ok: false, error: 'tesseract-missing' }
-    const dir = join(tmpdir(), `jk3da-ocr-${Date.now()}-${Math.floor(Math.random() * 1e6)}`)
-    try {
-      await mkdir(dir, { recursive: true })
-      const pages: Uint8Array[] = []
-      for (let i = 0; i < payload.images.length; i++) {
-        const inPath = join(dir, `p${i}.png`)
-        const outBase = join(dir, `p${i}`)
-        await writeFile(inPath, Buffer.from(payload.images[i].bytes))
-        const res = await runBinary('tesseract', [inPath, outBase, '-l', payload.lang || 'deu', 'pdf'])
-        const outPath = `${outBase}.pdf`
-        if (!existsSync(outPath)) return { ok: false, error: res.stderr || `tesseract exit ${res.code}` }
-        pages.push(new Uint8Array(await readFile(outPath)))
-      }
-      return { ok: true, pages }
-    } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) }
-    } finally {
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined)
     }
   })
 }

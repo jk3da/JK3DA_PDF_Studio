@@ -406,7 +406,8 @@ export default function AnnotationLayer({ pageNumber, baseWidth, zoom }: Props):
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>): void => {
     const g = gesture.current
     gesture.current = null
-    layerRef.current?.releasePointerCapture(e.pointerId)
+    const layer = layerRef.current
+    if (layer?.hasPointerCapture(e.pointerId)) layer.releasePointerCapture(e.pointerId)
     setDraft(null)
     if (!g) return
     let { x, y } = toPoints(e.clientX, e.clientY)

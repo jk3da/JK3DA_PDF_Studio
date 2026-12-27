@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react'
 import Modal from '../ui/Modal'
 import { usePdfStore } from '../../lib/state/store'
 import { readFields, applyValues, flattenForm, type FormFieldInfo, type FieldValue } from '../../lib/pdf/forms'
+import { changeDocument } from '../../lib/pdf/applyOp'
 
 export default function FormsModal(): JSX.Element {
   const bytes = usePdfStore((s) => s.bytes)
   const setModal = usePdfStore((s) => s.setModal)
-  const setStatus = usePdfStore((s) => s.setStatus)
-  const replaceBytes = usePdfStore((s) => s.replaceBytes)
 
   const [fields, setFields] = useState<FormFieldInfo[] | null>(null)
   const [values, setValues] = useState<Record<string, FieldValue>>({})
@@ -30,17 +29,13 @@ export default function FormsModal(): JSX.Element {
   const set = (name: string, v: FieldValue): void => setValues((p) => ({ ...p, [name]: v }))
 
   const run = async (flatten: boolean): Promise<void> => {
-    if (!bytes) return
-    setStatus('Formular wird gefüllt …')
-    try {
-      let out = await applyValues(bytes, values)
+    // Annotationen bleiben erhalten; das Ausfüllen ist ein eigener Rückgängig-Schritt.
+    const ok = await changeDocument('Formular ausfüllen', async (doc) => {
+      let out = await applyValues(doc.bytes, values)
       if (flatten) out = await flattenForm(out)
-      replaceBytes(out)
-      setStatus(flatten ? 'Formular gefüllt & festgeschrieben ✓' : 'Formular gefüllt ✓')
-      setModal(null)
-    } catch (e) {
-      setStatus(`Fehler: ${e instanceof Error ? e.message : String(e)}`)
-    }
+      return { bytes: out, status: flatten ? 'Formular gefüllt & festgeschrieben ✓' : 'Formular gefüllt ✓' }
+    })
+    if (ok) setModal(null)
   }
 
   return (

@@ -1,27 +1,22 @@
-import { LineCapStyle, LineJoinStyle, PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib'
+import { LineCapStyle, LineJoinStyle, rgb, type PDFPage, type RGB } from 'pdf-lib'
 import { TEXT_LINE_HEIGHT, TEXT_PAD, type Annotation, type FontFamily, type TextAnnotation } from '../annotations/types'
-import { sanitizeForFont, wrapText } from '../annotations/textLayout'
+import { wrapText } from '../annotations/textLayout'
 import { dataUrlToBytes } from '../bytes'
-
-const FONT_FILES: Record<FontFamily, [StandardFonts, StandardFonts, StandardFonts, StandardFonts]> = {
-  // normal, fett, kursiv, fett+kursiv
-  sans: [StandardFonts.Helvetica, StandardFonts.HelveticaBold, StandardFonts.HelveticaOblique, StandardFonts.HelveticaBoldOblique],
-  serif: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold, StandardFonts.TimesRomanItalic, StandardFonts.TimesRomanBoldItalic],
-  mono: [StandardFonts.Courier, StandardFonts.CourierBold, StandardFonts.CourierOblique, StandardFonts.CourierBoldOblique]
-}
+import { loadPdf } from './doc'
+import { FontBook, type FontLoader, type TextFont } from './fonts'
+import { beginUpright, endUpright, pageGeometry, type PageGeometry } from './geometry'
 
 /** Abstand Zeilenoberkante → Grundlinie (in em) bei line-height 1.2 — entspricht CSS mit Arial/Times/Courier New. */
 const BASELINE: Record<FontFamily, number> = { sans: 0.9465, serif: 0.9375, mono: 0.8665 }
 
 /** Textrahmen zeichnen: Hintergrund, Rahmenlinie, umgebrochene und ausgerichtete Zeilen. */
-function drawTextBox(page: PDFPage, a: TextAnnotation, font: PDFFont, color: RGB): void {
-  const ph = page.getHeight()
+function drawTextBox(page: PDFPage, ph: number, a: TextAnnotation, font: TextFont, color: RGB): void {
   const size = a.fontSize
   const family = a.font ?? 'sans'
   const box = a.w !== undefined
   const pad = box ? TEXT_PAD : 0
-  const text = sanitizeForFont(a.text, new Set(font.getCharacterSet()))
-  const measure = (s: string): number => font.widthOfTextAtSize(s, size)
+  const text = font.clean(a.text)
+  const measure = (s: string): number => font.width(s, size)
   const lines = wrapText(text, box ? Math.max(1, a.w! - 2 * pad) : undefined, measure)
   const lh = size * TEXT_LINE_HEIGHT
   const contentW = Math.max(0, ...lines.map(measure))
@@ -44,22 +39,15 @@ function drawTextBox(page: PDFPage, a: TextAnnotation, font: PDFFont, color: RGB
     if (!line) return
     const w = measure(line)
     const dx = a.align === 'center' ? (innerW - w) / 2 : a.align === 'right' ? innerW - w : 0
-    page.drawText(line, {
-      x: a.x + pad + dx,
-      y: ph - (a.y + pad + i * lh + BASELINE[family] * size),
-      size,
-      font,
-      color,
-      opacity
-    })
+    font.draw(page, line, { x: a.x + pad + dx, y: ph - (a.y + pad + i * lh + BASELINE[family] * size), size, color, opacity })
   })
 }
 
 /** Polylinie als EIN Pfad (sonst addiert sich die Deckkraft an den Gelenken zu dunklen Punkten). */
-function strokePath(page: PDFPage, d: string, color: RGB, width: number, opacity: number): void {
+function strokePath(page: PDFPage, ph: number, d: string, color: RGB, width: number, opacity: number): void {
   page.drawSvgPath(d, {
     x: 0,
-    y: page.getHeight(),
+    y: ph,
     borderColor: color,
     borderWidth: width,
     borderOpacity: opacity,
@@ -80,41 +68,57 @@ function hexToRgb(hex: string): RGB {
   )
 }
 
+/** Arten, die beim Einbrennen nichts zeichnen (sie werden eigens angewendet). */
+const NOT_DRAWN = new Set<Annotation['type']>(['redact', 'crop'])
+
 /**
  * Backt alle Annotationen dauerhaft in eine Kopie des PDFs.
- * Eingabe-Bytes bleiben unangetastet; gibt neue Bytes zurück.
+ * Eingabe-Bytes bleiben unangetastet; gibt neue Bytes zurück. Ohne zeichenbare
+ * Annotationen kommen die Eingabe-Bytes unverändert zurück (verlustfrei).
+ *
+ * Koordinaten sind Ansichts-Koordinaten (wie am Bildschirm): Drehung und
+ * Beschnitt der Seite werden über pageGeometry berücksichtigt.
  */
 export async function flattenAnnotations(
   bytes: Uint8Array,
-  annotations: Annotation[]
+  annotations: Annotation[],
+  opts: { fonts?: FontLoader } = {}
 ): Promise<Uint8Array> {
-  const pdf = await PDFDocument.load(bytes)
-  const fontCache = new Map<StandardFonts, PDFFont>()
-  const font = async (f: StandardFonts): Promise<PDFFont> => {
-    let e = fontCache.get(f)
-    if (!e) {
-      e = await pdf.embedFont(f)
-      fontCache.set(f, e)
-    }
-    return e
-  }
-  const helv = await font(StandardFonts.Helvetica)
-  const helvBold = await font(StandardFonts.HelveticaBold)
-  const safe = (s: string, f: PDFFont): string => sanitizeForFont(s, new Set(f.getCharacterSet()))
+  if (!annotations.some((a) => !NOT_DRAWN.has(a.type))) return bytes
+  const pdf = await loadPdf(bytes)
+  const book = new FontBook(pdf, opts.fonts)
   const pages = pdf.getPages()
+  const geoms = new Map<PDFPage, PageGeometry>()
 
   for (const a of annotations) {
     const page = pages[a.page - 1]
-    if (!page) continue
-    const ph = page.getHeight()
+    if (!page || NOT_DRAWN.has(a.type)) continue
+    let g = geoms.get(page)
+    if (!g) {
+      g = pageGeometry(page)
+      geoms.set(page, g)
+    }
+    const ph = g.height
     const color = hexToRgb('color' in a ? a.color : '#000000')
 
+    // Schriften und Bilder vorab laden: zwischen begin/endUpright darf nichts fehlschlagen.
+    const helv = a.type === 'measure-area' || (a.type === 'line' && a.measure) ? await book.forText('', 'sans') : null
+    const helvBold = a.type === 'note' ? await book.forText('', 'sans', true) : null
+    const textFont = a.type === 'text' ? await book.forText(a.text, a.font ?? 'sans', a.bold, a.italic) : null
+    const noteFont = a.type === 'note' ? await book.forText(a.text.slice(0, 120), 'sans') : null
+    const stampFont = a.type === 'stamp' ? await book.forText(a.label, 'sans', true) : null
+    const image =
+      a.type === 'image'
+        ? a.dataUrl.startsWith('data:image/png')
+          ? await pdf.embedPng(dataUrlToBytes(a.dataUrl))
+          : await pdf.embedJpg(dataUrlToBytes(a.dataUrl))
+        : null
+
+    beginUpright(page, g)
     switch (a.type) {
       case 'text': {
-        if (!a.text.trim()) break
-        const files = FONT_FILES[a.font ?? 'sans']
-        const f = await font(files[(a.bold ? 1 : 0) + (a.italic ? 2 : 0)])
-        drawTextBox(page, a, f, color)
+        if (!a.text.trim() || !textFont) break
+        drawTextBox(page, ph, a, textFont, color)
         break
       }
       case 'highlight': {
@@ -168,8 +172,7 @@ export async function flattenAnnotations(
         const areaMm = Math.round((a.w / 72) * 25.4 * ((a.h / 72) * 25.4))
         const periMm = Math.round(2 * (((a.w + a.h) / 72) * 25.4))
         const label = `${areaMm} mm2 - ${periMm} mm`
-        const tw = helv.widthOfTextAtSize(label, 9)
-        page.drawText(label, { x: a.x + a.w / 2 - tw / 2, y: ph - a.y - a.h / 2, size: 9, font: helv, color })
+        if (helv) helv.draw(page, label, { x: a.x + a.w / 2 - helv.width(label, 9) / 2, y: ph - a.y - a.h / 2, size: 9, color })
         break
       }
       case 'line': {
@@ -183,12 +186,12 @@ export async function flattenAnnotations(
           const h2 = ang + Math.PI / 6
           d += ` M ${a.x2 - len * Math.cos(h1)} ${a.y2 - len * Math.sin(h1)} L ${a.x2} ${a.y2} L ${a.x2 - len * Math.cos(h2)} ${a.y2 - len * Math.sin(h2)}`
         }
-        strokePath(page, d, color, a.strokeWidth, op)
-        if (a.measure) {
+        strokePath(page, ph, d, color, a.strokeWidth, op)
+        if (a.measure && helv) {
           const label = `${Math.round((Math.hypot(a.x2 - a.x1, a.y2 - a.y1) / 72) * 25.4)} mm`
           const size = 9
-          const tw = helv.widthOfTextAtSize(label, size)
-          page.drawText(label, { x: (a.x1 + a.x2) / 2 - tw / 2, y: ph - (a.y1 + a.y2) / 2 + 4, size, font: helv, color })
+          const tw = helv.width(label, size)
+          helv.draw(page, label, { x: (a.x1 + a.x2) / 2 - tw / 2, y: ph - (a.y1 + a.y2) / 2 + 4, size, color })
         }
         break
       }
@@ -203,22 +206,12 @@ export async function flattenAnnotations(
           borderColor: rgb(0.6, 0.4, 0),
           borderWidth: 1
         })
-        page.drawText('!', {
-          x: a.x + 9,
-          y: ph - a.y - size + 6,
-          size: 14,
-          font: helvBold,
-          color: rgb(0.106, 0.122, 0.141)
-        })
-        if (a.text.trim()) {
-          page.drawText(safe(a.text.slice(0, 120), helv), {
-            x: a.x + size + 4,
-            y: ph - a.y - 14,
-            size: 9,
-            font: helv,
-            color: rgb(0.2, 0.2, 0.2),
-            maxWidth: 200,
-            lineHeight: 11
+        helvBold?.draw(page, '!', { x: a.x + 9, y: ph - a.y - size + 6, size: 14, color: rgb(0.106, 0.122, 0.141) })
+        if (a.text.trim() && noteFont) {
+          // Notiztext neben dem Symbol, auf 200 pt Breite umbrochen.
+          const lines = wrapText(noteFont.clean(a.text.slice(0, 120)), 200, (s) => noteFont.width(s, 9))
+          lines.forEach((line, i) => {
+            if (line) noteFont.draw(page, line, { x: a.x + size + 4, y: ph - a.y - 14 - i * 11, size: 9, color: rgb(0.2, 0.2, 0.2) })
           })
         }
         break
@@ -227,7 +220,7 @@ export async function flattenAnnotations(
       case 'signature': {
         if (a.points.length < 2) break
         const d = a.points.map((p, i) => `${i ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ')
-        strokePath(page, d, color, a.strokeWidth, a.opacity ?? 1)
+        strokePath(page, ph, d, color, a.strokeWidth, a.opacity ?? 1)
         break
       }
       case 'stamp': {
@@ -243,26 +236,19 @@ export async function flattenAnnotations(
           opacity: 0.08 * (a.opacity ?? 1)
         })
         const size = Math.min(a.h * 0.5, 20)
-        const label = safe(a.label, helvBold)
-        const textWidth = helvBold.widthOfTextAtSize(label, size)
-        page.drawText(label, {
-          x: a.x + (a.w - textWidth) / 2,
-          y: ph - a.y - a.h / 2 - size / 2,
-          size,
-          font: helvBold,
-          color,
-          opacity: a.opacity ?? 1
-        })
+        const sf = stampFont
+        if (!sf) break
+        const label = sf.clean(a.label)
+        const textWidth = sf.width(label, size)
+        sf.draw(page, label, { x: a.x + (a.w - textWidth) / 2, y: ph - a.y - a.h / 2 - size / 2, size, color, opacity: a.opacity ?? 1 })
         break
       }
       case 'image': {
-        const bin = dataUrlToBytes(a.dataUrl)
-        const isPng = a.dataUrl.startsWith('data:image/png')
-        const img = isPng ? await pdf.embedPng(bin) : await pdf.embedJpg(bin)
-        page.drawImage(img, { x: a.x, y: ph - a.y - a.h, width: a.w, height: a.h, opacity: a.opacity ?? 1 })
+        if (image) page.drawImage(image, { x: a.x, y: ph - a.y - a.h, width: a.w, height: a.h, opacity: a.opacity ?? 1 })
         break
       }
     }
+    endUpright(page, g)
   }
 
   return pdf.save()

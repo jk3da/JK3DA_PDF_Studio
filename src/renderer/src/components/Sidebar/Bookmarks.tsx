@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { Icon } from '../ui/icons'
+import { resolveDest } from '../../lib/view/navigate'
 
 interface OutlineNode {
   title: string
@@ -13,31 +14,30 @@ export default function Bookmarks({
   onNavigate
 }: {
   pdf: PDFDocumentProxy
-  onNavigate: (page: number) => void
+  onNavigate: (page: number, top: number | null) => void
 }): JSX.Element {
   const [outline, setOutline] = useState<OutlineNode[] | null>(null)
 
   useEffect(() => {
     let alive = true
-    void pdf.getOutline().then((o) => {
-      if (alive) setOutline((o as unknown as OutlineNode[]) ?? [])
-    })
+    pdf
+      .getOutline()
+      .then((o) => {
+        if (alive) setOutline((o as unknown as OutlineNode[]) ?? [])
+      })
+      .catch(() => {
+        if (alive) setOutline([])
+      })
     return () => {
       alive = false
     }
   }, [pdf])
 
+  // Lesezeichen springen an die genaue Stelle, nicht nur an den Seitenanfang.
   const nav = async (dest: OutlineNode['dest']): Promise<void> => {
     if (!dest) return
-    try {
-      const d = typeof dest === 'string' ? await pdf.getDestination(dest) : dest
-      if (!d || !Array.isArray(d)) return
-      const ref = d[0] as { num: number; gen: number }
-      const idx = await pdf.getPageIndex(ref)
-      onNavigate(idx + 1)
-    } catch {
-      /* nicht auflösbares Ziel — ignorieren */
-    }
+    const d = await resolveDest(pdf, dest)
+    if (d) onNavigate(d.page, d.top)
   }
 
   if (outline === null) return <div className="p-4 text-ui text-ink-muted">Lade …</div>

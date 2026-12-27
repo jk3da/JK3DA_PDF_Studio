@@ -29,5 +29,5 @@
     "src/shared/**/*",
     "src/preload/index.d.ts"
   ],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "src/**/__testkit__/**"]
 }

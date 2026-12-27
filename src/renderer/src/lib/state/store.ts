@@ -30,6 +30,9 @@ export type ToolId =
   | 'note'
   | 'stamp'
 
+/** Schutz, den das geöffnete Original hatte (die App arbeitet mit einer entschlüsselten Kopie). */
+export type Protection = 'password' | 'restricted' | null
+
 export type LeftTab = 'thumbnails' | 'bookmarks' | 'outline'
 export type RightTab = 'properties' | 'comments' | 'claude'
 export type LayoutMode = 'single' | 'continuous' | 'spread'
@@ -43,6 +46,27 @@ const clampZoom = (z: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z
 // Objekte). Deshalb genügt für die History ein flacher Array-Snapshot —
 // deutlich billiger als ein Deep-Clone pro Aktion (bes. bei Freihand-Punkten).
 const clone = (a: Annotation[]): Annotation[] => a.slice()
+/**
+ * Dokument-Bytes, die zu einem Verlaufs-Schnappschuss gehören. Nur Schritte, die
+ * das Dokument selbst ändern (Seiten löschen, Schwärzen, Formular füllen …), haben
+ * welche — so lassen sich auch diese mit Strg+Z zurücknehmen.
+ */
+const snapBytes = new WeakMap<Annotation[], Uint8Array>()
+/** Obergrenze für Dokument-Kopien im Verlauf eines Dokuments. */
+export const HISTORY_BYTES_BUDGET = 256 * 1024 * 1024
+/** Verwirft die ältesten Schritte, wenn die Dokument-Kopien das Budget sprengen (der jüngste bleibt immer). */
+function trimHistory(past: Annotation[][]): Annotation[][] {
+  let total = 0
+  const seen = new Set<Uint8Array>()
+  for (let i = past.length - 1; i >= 0; i--) {
+    const b = snapBytes.get(past[i])
+    if (!b || seen.has(b)) continue
+    seen.add(b)
+    total += b.byteLength
+    if (total > HISTORY_BYTES_BUDGET && i < past.length - 1) return past.slice(i + 1)
+  }
+  return past
+}
 /** Stil-Änderungen kurz hintereinander (Regler ziehen) = EIN Rückgängig-Schritt. */
 const COALESCE_MS = 800
 let lastPatch = { key: '', at: 0 }
@@ -56,6 +80,33 @@ const genId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `a-${Date.now()}-${Math.round(Math.random() * 1e6)}`
+
+/** Der bearbeitbare Stand eines Dokuments. */
+export interface DocState {
+  bytes: Uint8Array
+  annotations: Annotation[]
+}
+
+/** Ein länger laufender Vorgang mit Fortschritt (z. B. Texterkennung). */
+export interface BusyTask {
+  label: string
+  done: number
+  total: number
+  /** Bricht den Vorgang ab (null = nicht abbrechbar). */
+  cancel: (() => void) | null
+}
+
+export interface CommitOptions {
+  /** Neue Annotationen; ohne Angabe bleiben die bisherigen stehen. */
+  annotations?: Annotation[]
+  /** Ziel-Tab (Standard: der aktive). So landet das Ergebnis eines langen Vorgangs im richtigen Dokument. */
+  tabId?: string
+  /**
+   * Nur übernehmen, wenn das Dokument noch genau diesen Stand hat (sonst wird nichts geändert).
+   * Ohne `annotations` zählen nur die Bytes — Anmerkungen dürfen sich währenddessen geändert haben.
+   */
+  expect?: { bytes: Uint8Array; annotations?: Annotation[] }
+}
 
 /** Zustand eines Dokument-Tabs (für inaktive Tabs als Schnappschuss gehalten). */
 export interface DocTab {
@@ -72,6 +123,9 @@ export interface DocTab {
   future: Annotation[][]
   dirty: boolean
   pageSize: { w: number; h: number } | null
+  protection: Protection
+  /** Datei, in die dieses Dokument zuletzt gespeichert wurde (Ziel für "Speichern"). */
+  savePath: string | null
 }
 
 interface PdfState {
@@ -91,6 +145,10 @@ interface PdfState {
   tool: ToolId
   status: string
   dirty: boolean
+  protection: Protection
+  savePath: string | null
+  /** Offene Passwort-Abfrage beim Öffnen eines geschützten PDFs. */
+  passwordPrompt: { name: string; wrong: boolean } | null
 
   annotations: Annotation[]
   selectedId: string | null
@@ -121,9 +179,13 @@ interface PdfState {
   fitRequest: 'width' | 'page' | null
   /** Textauswahl-Modus (Text-Layer interaktiv, Annotationen passiv). */
   textSelect: boolean
+  /** Laufender Vorgang mit Fortschrittsanzeige. */
+  task: BusyTask | null
 
   /** Öffnet ein Dokument in einem NEUEN Tab (oder wechselt zum Tab mit demselben Pfad). */
-  setDocument: (bytes: Uint8Array, name: string, path?: string | null) => void
+  setDocument: (bytes: Uint8Array, name: string, path?: string | null, protection?: Protection) => void
+  setSavePath: (path: string | null) => void
+  setPasswordPrompt: (p: PdfState['passwordPrompt']) => void
   switchTab: (id: string) => void
   /** Schließt einen Tab (ohne Rückfrage — die macht die UI). */
   closeTab: (id: string) => void
@@ -131,9 +193,19 @@ interface PdfState {
   /** Gibt es in irgendeinem Tab ungespeicherte Änderungen? */
   anyDirty: () => boolean
   setScrollToPage: (n: number | null) => void
-  replaceBytes: (bytes: Uint8Array, name?: string, path?: string | null) => void
-  /** Bytes ersetzen, aber Annotationen/History behalten (z. B. Metadaten). */
+  /**
+   * Ersetzt den Dokument-Inhalt als EINEN rückgängig machbaren Schritt und markiert
+   * das Dokument als geändert. Ohne `annotations` bleiben die Annotationen stehen.
+   */
+  commitBytes: (bytes: Uint8Array, opts?: CommitOptions) => boolean
+  /** Wie commitBytes, verwirft aber die Annotationen (sie wurden ins Dokument eingebrannt). */
+  replaceBytes: (bytes: Uint8Array) => void
+  /** Wie commitBytes mit unveränderten Annotationen (z. B. Formular, Metadaten). */
   patchBytes: (bytes: Uint8Array) => void
+  /** Dokument und Annotationen eines Tabs — egal ob er gerade aktiv ist. */
+  tabDoc: (tabId: string) => DocState | null
+  /** Vermerkt einen Tab als gespeichert (und merkt sich ggf. die Zieldatei). */
+  markSaved: (tabId: string, opts?: { savePath?: string; expect?: DocState }) => void
   closeDocument: () => void
   setDoc: (doc: PDFDocumentProxy | null) => void
   setNumPages: (n: number) => void
@@ -182,6 +254,7 @@ interface PdfState {
   setPageSize: (s: { w: number; h: number } | null) => void
   requestFit: (m: 'width' | 'page' | null) => void
   setTextSelect: (v: boolean) => void
+  setTask: (t: BusyTask | null) => void
 }
 
 // ---- Tab-Helfer
@@ -200,12 +273,14 @@ const EMPTY_DOC = {
   future: [] as Annotation[][],
   dirty: false,
   pageSize: null,
+  protection: null as Protection,
+  savePath: null,
   pending: null,
   scrollToPage: null
 }
 
-function freshTab(bytes: Uint8Array, name: string | null, path: string | null): DocTab {
-  return { id: genId(), bytes, name, path, numPages: 0, currentPage: 1, zoom: 1, annotations: [], selectedId: null, past: [], future: [], dirty: false, pageSize: null }
+function freshTab(bytes: Uint8Array, name: string | null, path: string | null, protection: Protection = null): DocTab {
+  return { id: genId(), bytes, name, path, numPages: 0, currentPage: 1, zoom: 1, annotations: [], selectedId: null, past: [], future: [], dirty: false, pageSize: null, protection, savePath: null }
 }
 
 /** Aktiven Tab aus den Live-Feldern einfrieren. */
@@ -223,7 +298,9 @@ function snapshot(s: PdfState): DocTab {
     past: s.past,
     future: s.future,
     dirty: s.dirty,
-    pageSize: s.pageSize
+    pageSize: s.pageSize,
+    protection: s.protection,
+    savePath: s.savePath
   }
 }
 
@@ -263,6 +340,9 @@ export const usePdfStore = create<PdfState>((set, get) => ({
   tool: 'select',
   status: 'Bereit',
   dirty: false,
+  protection: null,
+  savePath: null,
+  passwordPrompt: null,
 
   annotations: [],
   selectedId: null,
@@ -282,8 +362,11 @@ export const usePdfStore = create<PdfState>((set, get) => ({
   pageSize: null,
   fitRequest: null,
   textSelect: false,
+  task: null,
 
-  setDocument: (bytes, name, path = null) =>
+  setSavePath: (path) => set({ savePath: path }),
+  setPasswordPrompt: (p) => set({ passwordPrompt: p }),
+  setDocument: (bytes, name, path = null, protection = null) =>
     set((s) => {
       // Gleiche Datei schon offen? Dann nur dorthin wechseln.
       if (path) {
@@ -291,7 +374,7 @@ export const usePdfStore = create<PdfState>((set, get) => ({
         const hit = s.tabs.find((t) => t.path === path && t.id !== s.activeTabId)
         if (hit) return loadTab(s, hit.id)
       }
-      const tab = freshTab(bytes, name, path)
+      const tab = freshTab(bytes, name, path, protection)
       // Unberührter Willkommens-Tab wird ersetzt statt daneben stehen zu bleiben.
       const replaceWelcome =
         s.activeTabId !== null && s.path === null && s.name === 'Willkommen.pdf' && !s.dirty && s.annotations.length === 0
@@ -316,20 +399,68 @@ export const usePdfStore = create<PdfState>((set, get) => ({
     return s.dirty || s.tabs.some((t) => t.id !== s.activeTabId && t.dirty)
   },
   setScrollToPage: (n) => set({ scrollToPage: n }),
-  // Ersetzt nur die Bytes (z. B. nach einer Seiten-Operation), behält den Kontext.
-  replaceBytes: (bytes, name, path) =>
-    set((s) => ({
+  commitBytes: (bytes, opts) => {
+    const s = get()
+    const tabId = opts?.tabId ?? s.activeTabId
+    const unchanged = (d: DocState): boolean =>
+      !opts?.expect || (d.bytes === opts.expect.bytes && (opts.expect.annotations === undefined || d.annotations === opts.expect.annotations))
+    const pushed = (past: Annotation[][], d: DocState): Annotation[][] => {
+      const snap = clone(d.annotations)
+      snapBytes.set(snap, d.bytes)
+      return trimHistory([...past.slice(-(HISTORY_LIMIT - 1)), snap])
+    }
+    // Hintergrund-Tab: nur dessen Schnappschuss ändern, die Anzeige bleibt wie sie ist.
+    if (tabId !== null && tabId !== s.activeTabId) {
+      const t = s.tabs.find((x) => x.id === tabId)
+      if (!t || !unchanged(t)) return false
+      const next: DocTab = {
+        ...t,
+        bytes,
+        annotations: opts?.annotations ?? t.annotations,
+        past: pushed(t.past, t),
+        future: [],
+        selectedId: null,
+        dirty: true
+      }
+      set({ tabs: s.tabs.map((x) => (x.id === tabId ? next : x)) })
+      return true
+    }
+    if (!s.bytes) return false
+    const now: DocState = { bytes: s.bytes, annotations: s.annotations }
+    if (!unchanged(now)) return false
+    resetCoalesce()
+    set({
       bytes,
-      name: name ?? s.name,
-      path: path !== undefined ? path : s.path,
-      doc: null,
-      annotations: [],
-      selectedId: null,
-      past: [],
+      // `doc` bleibt stehen: die Anzeige zeigt den alten Stand, bis der neue geladen ist.
+      annotations: opts?.annotations ?? s.annotations,
+      past: pushed(s.past, now),
       future: [],
-      dirty: false
-    })),
-  patchBytes: (bytes) => set({ bytes, doc: null, dirty: true }),
+      selectedId: null,
+      editingId: null,
+      // Ansicht nach dem Neuladen an derselben Stelle halten.
+      scrollToPage: s.currentPage,
+      dirty: true
+    })
+    return true
+  },
+  replaceBytes: (bytes) => void get().commitBytes(bytes, { annotations: [] }),
+  patchBytes: (bytes) => void get().commitBytes(bytes),
+  tabDoc: (tabId) => {
+    const s = get()
+    if (tabId === s.activeTabId) return s.bytes ? { bytes: s.bytes, annotations: s.annotations } : null
+    const t = s.tabs.find((x) => x.id === tabId)
+    return t ? { bytes: t.bytes, annotations: t.annotations } : null
+  },
+  markSaved: (tabId, opts) =>
+    set((s) => {
+      // Wurde seit Beginn des Speicherns weitergearbeitet, bleibt das Dokument "geändert".
+      const patch = (d: DocState): { savePath?: string; dirty?: boolean } => ({
+        ...(opts?.savePath ? { savePath: opts.savePath } : {}),
+        ...(!opts?.expect || (d.bytes === opts.expect.bytes && d.annotations === opts.expect.annotations) ? { dirty: false } : {})
+      })
+      if (tabId === s.activeTabId) return s.bytes ? patch({ bytes: s.bytes, annotations: s.annotations }) : s
+      return { tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, ...patch(t) } : t)) }
+    }),
   closeDocument: () => {
     const id = get().activeTabId
     if (id) get().closeTab(id)
@@ -512,10 +643,15 @@ export const usePdfStore = create<PdfState>((set, get) => ({
       resetCoalesce()
       if (s.past.length === 0) return s
       const previous = s.past[s.past.length - 1]
+      // Schritt mit Dokument-Kopie: auch die Bytes zurückholen (und die jetzigen fürs Wiederholen merken).
+      const bytes = snapBytes.get(previous)
+      const now = clone(s.annotations)
+      if (bytes && s.bytes) snapBytes.set(now, s.bytes)
       return {
         annotations: previous,
+        ...(bytes ? { bytes, scrollToPage: s.currentPage } : {}),
         past: s.past.slice(0, -1),
-        future: [clone(s.annotations), ...s.future],
+        future: [now, ...s.future],
         selectedId: null,
         editingId: null,
         dirty: true
@@ -527,9 +663,13 @@ export const usePdfStore = create<PdfState>((set, get) => ({
       resetCoalesce()
       if (s.future.length === 0) return s
       const next = s.future[0]
+      const bytes = snapBytes.get(next)
+      const now = clone(s.annotations)
+      if (bytes && s.bytes) snapBytes.set(now, s.bytes)
       return {
         annotations: next,
-        past: [...s.past, clone(s.annotations)],
+        ...(bytes ? { bytes, scrollToPage: s.currentPage } : {}),
+        past: [...s.past, now],
         future: s.future.slice(1),
         selectedId: null,
         editingId: null,
@@ -547,5 +687,6 @@ export const usePdfStore = create<PdfState>((set, get) => ({
   setSearchQuery: (q) => set({ searchQuery: q }),
   setPageSize: (s) => set({ pageSize: s }),
   requestFit: (m) => set({ fitRequest: m }),
-  setTextSelect: (v) => set({ textSelect: v })
+  setTextSelect: (v) => set({ textSelect: v }),
+  setTask: (t) => set({ task: t })
 }))

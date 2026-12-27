@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { pdfjs } from '../../lib/pdf/pdfjs'
 
@@ -6,6 +6,10 @@ interface Props {
   pdf: PDFDocumentProxy
   pageNumber: number
   width: number
+  /** Höhe, solange das Bild noch nicht steht. */
+  height: number
+  /** Meldet die echte Höhe der Miniatur, sobald die Seite gelesen ist. */
+  onHeight: (h: number) => void
 }
 
 interface CancelableRender {
@@ -13,73 +17,65 @@ interface CancelableRender {
   promise: Promise<void>
 }
 
-export default function Thumbnail({ pdf, pageNumber, width }: Props): JSX.Element {
+/** Zeichnet eine Seite als Miniatur. Wird nur für Seiten in Sichtweite eingehängt. */
+export default function Thumbnail({ pdf, pageNumber, width, height, onHeight }: Props): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const renderRef = useRef<CancelableRender | null>(null)
-  const [height, setHeight] = useState(0)
-  const [visible, setVisible] = useState(false)
-
-  // Erst rendern, wenn die Miniatur wirklich in den sichtbaren Bereich scrollt.
-  useEffect(() => {
-    const el = canvasRef.current
-    if (!el) return
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setVisible(true)
-          io.disconnect()
-        }
-      },
-      { rootMargin: '200px' }
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [])
 
   useEffect(() => {
-    if (!visible) return
     let cancelled = false
+    let task: CancelableRender | null = null
     void (async () => {
-      const page = await pdf.getPage(pageNumber)
-      if (cancelled) return
+      const page = await pdf.getPage(pageNumber).catch(() => null)
+      if (cancelled || !page) return
       const base = page.getViewport({ scale: 1 })
-      const scale = width / base.width
-      const vp = page.getViewport({ scale })
-      setHeight(vp.height)
+      const vp = page.getViewport({ scale: width / base.width })
+      onHeight(vp.height)
 
-      const canvas = canvasRef.current
-      if (!canvas) return
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return
+      // Abseits zeichnen und erst das fertige Bild zeigen (kein Flackern beim Neuladen).
       const dpr = window.devicePixelRatio || 1
-      canvas.width = Math.floor(vp.width * dpr)
-      canvas.height = Math.floor(vp.height * dpr)
-
-      renderRef.current?.cancel()
-      const task = page.render({
-        canvasContext: ctx,
+      const off = document.createElement('canvas')
+      off.width = Math.max(1, Math.floor(vp.width * dpr))
+      off.height = Math.max(1, Math.floor(vp.height * dpr))
+      const offCtx = off.getContext('2d')
+      if (!offCtx) return
+      task = page.render({
+        canvasContext: offCtx,
         viewport: vp,
         annotationMode: pdfjs.AnnotationMode.ENABLE,
         transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
       }) as unknown as CancelableRender
-      renderRef.current = task
       try {
         await task.promise
       } catch {
-        /* cancelled */
+        off.width = 0
+        return
       }
+      const canvas = canvasRef.current
+      const ctx = cancelled ? null : canvas?.getContext('2d')
+      if (canvas && ctx) {
+        canvas.width = off.width
+        canvas.height = off.height
+        ctx.drawImage(off, 0, 0)
+      }
+      off.width = 0
+      off.height = 0
     })()
     return () => {
       cancelled = true
-      renderRef.current?.cancel()
+      task?.cancel()
     }
-  }, [pdf, pageNumber, width, visible])
+  }, [pdf, pageNumber, width, onHeight])
 
-  return (
-    <canvas
-      ref={canvasRef}
-      className="block bg-white"
-      style={{ width, height: height || width * 1.414 }}
-    />
-  )
+  // Beim Aushängen den Bildspeicher sofort freigeben.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    return () => {
+      if (canvas) {
+        canvas.width = 0
+        canvas.height = 0
+      }
+    }
+  }, [])
+
+  return <canvas ref={canvasRef} className="block bg-white" style={{ width, height }} />
 }

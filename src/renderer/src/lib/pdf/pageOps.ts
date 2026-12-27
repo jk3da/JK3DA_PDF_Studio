@@ -1,37 +1,48 @@
 import { usePdfStore } from '../state/store'
-import { currentFlatBytes, applyToDocument as apply } from './applyOp'
+import { currentFlatBytes, applyToDocument as apply, arrangeDocument as arrange } from './applyOp'
 import * as P from './pages'
+import { unlockForUse } from './unlock'
 
+// Alle Seitenangaben sind 0-basiert. Die Reihenfolge wird immer aus der wirklichen
+// Seitenzahl des Dokuments bestimmt — nie aus dem, was die Anzeige gerade zeigt.
 export const pageOps = {
-  rotate: (index: number, delta: number): Promise<void> =>
-    apply(delta < 0 ? 'Links drehen' : 'Rechts drehen', (b) => P.rotatePages(b, [index], delta)),
+  rotate: (index: number, delta: number): Promise<boolean> =>
+    apply(delta < 0 ? 'Links drehen' : 'Rechts drehen', (b) => P.rotatePages(b, [index], delta), { kind: 'rotate', pages: [index], delta }),
 
-  rotateAll: (delta: number): Promise<void> => {
-    const n = usePdfStore.getState().numPages
-    const all = Array.from({ length: n }, (_, i) => i)
-    return apply('Alle drehen', (b) => P.rotatePages(b, all, delta))
+  rotateAll: (delta: number): Promise<boolean> =>
+    apply('Alle drehen', (b) => P.rotatePages(b, 'all', delta), { kind: 'rotate', pages: 'all', delta }),
+
+  remove: (index: number): Promise<boolean> =>
+    arrange('Seite löschen', (n) => {
+      if (index < 0 || index >= n) return 'Diese Seite gibt es nicht mehr.'
+      return P.deleteOrder(n, [index]) ?? 'Die letzte Seite kann nicht gelöscht werden.'
+    }),
+
+  duplicate: (index: number): Promise<boolean> =>
+    arrange('Duplizieren', (n) => (index < 0 || index >= n ? 'Diese Seite gibt es nicht mehr.' : P.duplicateOrder(n, index))),
+
+  insertBlankAfter: (index: number): Promise<boolean> =>
+    apply('Leerseite einfügen', (b) => P.insertBlankPage(b, index + 1), { kind: 'insert', at: index + 1 }),
+
+  move: (from: number, to: number): Promise<boolean> => {
+    if (from === to) return Promise.resolve(false)
+    return arrange('Verschieben', (n) => (from < 0 || from >= n || to < 0 || to >= n ? 'Diese Seite gibt es nicht mehr.' : P.moveOrder(n, from, to)))
   },
 
-  remove: (index: number): Promise<void> =>
-    apply('Seite löschen', (b) => P.deletePages(b, [index])),
-
-  duplicate: (index: number): Promise<void> =>
-    apply('Duplizieren', (b) => P.duplicatePage(b, index)),
-
-  insertBlankAfter: (index: number): Promise<void> =>
-    apply('Leerseite einfügen', (b) => P.insertBlankPage(b, index + 1)),
-
-  move: (from: number, to: number): Promise<void> => {
-    if (from === to) return Promise.resolve()
-    return apply('Verschieben', (b) => P.movePage(b, from, to))
-  },
-
-  reorder: (order: number[]): Promise<void> => apply('Neu anordnen', (b) => P.reorderPages(b, order)),
+  /** `order` muss jede Seite genau einmal nennen. */
+  reorder: (order: number[]): Promise<boolean> =>
+    arrange('Neu anordnen', (n) =>
+      order.length === n && new Set(order).size === n && order.every((i) => Number.isInteger(i) && i >= 0 && i < n)
+        ? order
+        : 'Neu anordnen nicht möglich — die Seitenliste passt nicht mehr zum Dokument.'
+    ),
 
   async mergeFile(): Promise<void> {
     const other = await window.jk3da.openPdf()
     if (!other) return
-    await apply(`Anfügen: ${other.name}`, (b) => P.appendPdf(b, other.bytes))
+    const opened = await unlockForUse(other.bytes, other.name)
+    if (!opened) return
+    await apply(`Anfügen: ${other.name}`, (b) => P.appendPdf(b, opened.bytes), { kind: 'keep' })
   },
 
   async extract(indices: number[]): Promise<void> {

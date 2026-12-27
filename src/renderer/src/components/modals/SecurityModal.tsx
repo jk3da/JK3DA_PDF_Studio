@@ -3,12 +3,12 @@ import { Icon } from '../ui/icons'
 import Modal from '../ui/Modal'
 import { usePdfStore } from '../../lib/state/store'
 import { readMetadata, writeMetadata, scrubMetadata, type Metadata } from '../../lib/pdf/metadata'
+import { changeDocument, currentFlatBytes } from '../../lib/pdf/applyOp'
 import type { EncryptPermissions } from '../../../../shared/types'
 
 export default function SecurityModal(): JSX.Element {
   const bytes = usePdfStore((s) => s.bytes)
   const name = usePdfStore((s) => s.name)
-  const patchBytes = usePdfStore((s) => s.patchBytes)
   const setStatus = usePdfStore((s) => s.setStatus)
   const setModal = usePdfStore((s) => s.setModal)
 
@@ -26,19 +26,14 @@ export default function SecurityModal(): JSX.Element {
   const setField = (k: keyof Metadata, v: string): void =>
     setMeta((m) => (m ? { ...m, [k]: v } : m))
 
+  // Beides sind eigene Rückgängig-Schritte; die Felder oben lesen sich danach neu ein.
   const applyMeta = async (): Promise<void> => {
-    if (!bytes || !meta) return
-    const out = await writeMetadata(bytes, meta)
-    patchBytes(out)
-    setStatus('Metadaten aktualisiert ✓')
+    if (!meta) return
+    await changeDocument('Metadaten', async (doc) => ({ bytes: await writeMetadata(doc.bytes, meta), status: 'Metadaten aktualisiert ✓' }))
   }
 
   const scrub = async (): Promise<void> => {
-    if (!bytes) return
-    const out = await scrubMetadata(bytes)
-    patchBytes(out)
-    setMeta(await readMetadata(out))
-    setStatus('Metadaten entfernt ✓')
+    await changeDocument('Metadaten entfernen', async (doc) => ({ bytes: await scrubMetadata(doc.bytes), status: 'Metadaten entfernt ✓' }))
   }
 
   const encrypt = async (): Promise<void> => {
@@ -47,9 +42,17 @@ export default function SecurityModal(): JSX.Element {
       setStatus('Bitte mindestens ein Passwort setzen.')
       return
     }
+    // Wie beim Speichern: nicht angewendete Schwärzungen würden den Inhalt lesbar lassen.
+    if (usePdfStore.getState().annotations.some((a) => a.type === 'redact')) {
+      setStatus('Es gibt nicht angewendete Schwärzungen — bitte zuerst „Schwärzen anwenden".')
+      return
+    }
     setStatus('Verschlüssele …')
+    // Die verschlüsselte Kopie enthält alles, was man sieht — also auch die Anmerkungen.
+    const flat = await currentFlatBytes()
+    if (!flat) return
     const res = await window.jk3da.encryptPdf({
-      bytes,
+      bytes: flat,
       userPassword: userPw,
       ownerPassword: ownerPw,
       permissions: perms

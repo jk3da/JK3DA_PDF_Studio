@@ -83,6 +83,19 @@ body {
   user-select: text;
 }
 
+/* Suchtreffer in der Textebene (der Text selbst ist durchsichtig, sichtbar ist nur die Markierung) */
+.textLayer span.hit {
+  position: static;
+  margin: -1px;
+  padding: 1px;
+  border-radius: 2px;
+  background: rgba(255, 213, 0, 0.42);
+}
+.textLayer span.hit.active {
+  background: rgba(255, 122, 0, 0.55);
+  box-shadow: 0 0 0 1.5px rgba(255, 122, 0, 0.95);
+}
+
 /* Eine gerenderte PDF-Seite */
 .pdf-page {
   display: block;

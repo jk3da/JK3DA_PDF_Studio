@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import {
   IPC,
   type OpenedPdf,
@@ -10,8 +10,8 @@ import {
   type ImageInput,
   type CompressResult,
   type OfficeResult,
-  type OcrRequest,
-  type OcrResult,
+  type UnlockRequest,
+  type UnlockResult,
   type ClaudeBridgeStatus,
   type ClaudeToolRequest,
   type ClaudeToolResponse,
@@ -21,7 +21,9 @@ import {
   type ChatHistoryEntry,
   type ChatHistorySummary,
   type ClaudeMemory,
-  type ClaudeChatStartResult
+  type ClaudeChatStartResult,
+  type ChatOptions,
+  type ChatImage
 } from '../shared/types'
 
 /**
@@ -47,12 +49,18 @@ const api = {
     ipcRenderer.send(IPC.setDirty, d)
   },
   /** Druckt fertiges HTML über ein unsichtbares Fenster + System-Dialog. */
-  printHtml: (html: string): Promise<boolean> => ipcRenderer.invoke(IPC.printHtml, html),
+  /** Druckauftrag: beginnen, Seiten einzeln nachreichen (JPEG), dann drucken oder verwerfen. */
+  printBegin: (): Promise<string> => ipcRenderer.invoke(IPC.printBegin),
+  printPage: (id: string, jpg: Uint8Array): Promise<boolean> => ipcRenderer.invoke(IPC.printPage, { id, jpg }),
+  printRun: (id: string, print: boolean): Promise<boolean> => ipcRenderer.invoke(IPC.printRun, { id, print }),
   /** Öffnet einen Mehrfach-Dialog für Bilder (PNG/JPG). */
   openImages: (): Promise<ImageInput[] | null> => ipcRenderer.invoke(IPC.openImages),
   /** Öffnet "Speichern unter" und schreibt die Bytes auf die Platte. */
   savePdf: (bytes: Uint8Array, defaultName?: string): Promise<SavedPdf | null> =>
     ipcRenderer.invoke(IPC.savePdf, { bytes, defaultName }),
+  /** Schreibt ohne Dialog in eine Datei, die in dieser Sitzung über "Speichern unter" angelegt wurde. */
+  writePdfPath: (path: string, bytes: Uint8Array): Promise<{ ok: true } | { ok: false; error: string }> =>
+    ipcRenderer.invoke(IPC.writePdfPath, { path, bytes }),
   /** Wählt einen Zielordner und schreibt mehrere PDFs (z. B. Aufteilen). */
   savePdfBatch: (files: BatchFile[]): Promise<SavedBatch | null> =>
     ipcRenderer.invoke(IPC.savePdfBatch, { files }),
@@ -66,8 +74,20 @@ const api = {
     ipcRenderer.invoke(IPC.compressPdf, { bytes, quality }),
   /** Konvertiert eine gewählte Office-Datei zu PDF via LibreOffice. */
   convertOfficeToPdf: (): Promise<OfficeResult> => ipcRenderer.invoke(IPC.convertOfficeToPdf),
-  /** OCR pro Bild -> durchsuchbare Ein-Seiten-PDFs via Tesseract. */
-  ocrImages: (req: OcrRequest): Promise<OcrResult> => ipcRenderer.invoke(IPC.ocrImages, req),
+  /** Entschlüsselt ein geschütztes PDF für die Arbeit in der App (qpdf). */
+  unlockPdf: (req: UnlockRequest): Promise<UnlockResult> => ipcRenderer.invoke(IPC.unlockPdf, req),
+  /** Bytes einer Windows-Systemschrift (nur Dateinamen aus der festen Liste) oder null. */
+  systemFont: (file: string): Promise<Uint8Array | null> => ipcRenderer.invoke(IPC.systemFont, file),
+  /** Öffnet eine Web- oder Mail-Adresse im Standardprogramm (nur http, https, mailto). */
+  openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke(IPC.openExternal, url),
+  /** Dateipfad einer hereingezogenen Datei ('' wenn sie keinen hat). */
+  pathForFile: (file: File): string => {
+    try {
+      return webUtils.getPathForFile(file)
+    } catch {
+      return ''
+    }
+  },
   /** Fenster-Steuerung (eigene Titelleiste). */
   winMinimize: (): Promise<void> => ipcRenderer.invoke(IPC.winMinimize),
   winMaximizeToggle: (): Promise<boolean> => ipcRenderer.invoke(IPC.winMaximizeToggle),
@@ -106,7 +126,8 @@ const api = {
   },
   /** Claude-Seitenfenster (headless Claude Code). */
   claudeChat: {
-    send: (text: string): Promise<ClaudeChatStartResult> => ipcRenderer.invoke(IPC.claudeChatSend, text),
+    send: (text: string, options?: ChatOptions, images?: ChatImage[]): Promise<ClaudeChatStartResult> =>
+      ipcRenderer.invoke(IPC.claudeChatSend, text, options, images),
     stop: (): Promise<void> => ipcRenderer.invoke(IPC.claudeChatStop),
     reset: (): Promise<void> => ipcRenderer.invoke(IPC.claudeChatReset),
     available: (): Promise<boolean> => ipcRenderer.invoke(IPC.claudeChatAvailable),

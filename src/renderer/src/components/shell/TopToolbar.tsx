@@ -4,6 +4,7 @@ import { usePdfStore, type LayoutMode } from '../../lib/state/store'
 import { saveCurrentDocument } from '../../lib/pdf/save'
 import { printDocument } from '../../lib/pdf/print'
 import SearchBox from './SearchBox'
+import { showPage } from '../../lib/view/navigate'
 
 const iconBtn =
   'grid h-9 w-9 place-items-center rounded-control text-ink transition-colors hover:bg-chrome-600 disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent'
@@ -31,18 +32,13 @@ export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Elem
   const numPages = usePdfStore((s) => s.numPages)
   const layoutMode = usePdfStore((s) => s.layoutMode)
   const setLayoutMode = usePdfStore((s) => s.setLayoutMode)
-  const setCurrentPage = usePdfStore((s) => s.setCurrentPage)
   const textSelect = usePdfStore((s) => s.textSelect)
   const setTextSelect = usePdfStore((s) => s.setTextSelect)
 
   const [pageInput, setPageInput] = useState(String(currentPage))
   useEffect(() => setPageInput(String(currentPage)), [currentPage])
 
-  const go = (n: number): void => {
-    const clamped = Math.min(Math.max(1, n), numPages || 1)
-    if (layoutMode === 'single') setCurrentPage(clamped)
-    else document.getElementById(`pdf-page-${clamped}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
+  const go = (n: number): void => showPage(n, { smooth: true })
   const jump = (): void => go(Number(pageInput) || 1)
 
   return (
@@ -50,7 +46,7 @@ export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Elem
       <button type="button" onClick={onOpen} title="PDF öffnen  Strg+O" className={iconBtn}>
         <Icon name="open" />
       </button>
-      <button type="button" onClick={() => void saveCurrentDocument()} disabled={!hasDoc} title="Speichern unter  Strg+S" className={iconBtn}>
+      <button type="button" onClick={() => void saveCurrentDocument()} disabled={!hasDoc} title="Speichern  Strg+S" className={iconBtn}>
         <Icon name="save" />
       </button>
       <button type="button" onClick={() => void printDocument()} disabled={!hasDoc} title="Drucken (Strg+P)" className={iconBtn}>
@@ -157,11 +153,12 @@ export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Elem
 
       <button
         type="button"
-        onClick={() => void saveCurrentDocument()}
+        onClick={() => void saveCurrentDocument({ as: true })}
         disabled={!hasDoc}
+        title="Speichern unter  Strg+Umschalt+S"
         className="inline-flex h-9 items-center gap-2 rounded-control bg-primary px-3.5 text-ui font-semibold text-white hover:bg-primary-hover disabled:opacity-40"
       >
-        <Icon name="export-word" size={16} /> Exportieren
+        <Icon name="save" size={16} /> Speichern unter
       </button>
     </div>
   )

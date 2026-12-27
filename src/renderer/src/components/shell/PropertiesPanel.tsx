@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../ui/icons'
 import { usePdfStore } from '../../lib/state/store'
 import ClaudeChat from './ClaudeChat'
@@ -24,7 +25,78 @@ function meta(a: Annotation): { icon: string; label: string } {
   }
 }
 
+// Breite des Claude-Fensters: verstellbar und pro Nutzer gemerkt.
+const WIDTH_KEY = 'jk3da.claude.width'
+const WIDTH_DEFAULT = 400
+const WIDTH_MIN = 320
+const maxWidth = (): number => Math.max(WIDTH_MIN, Math.min(900, window.innerWidth - 520))
+const clampWidth = (w: number): number => Math.round(Math.min(maxWidth(), Math.max(WIDTH_MIN, w)))
+function storedWidth(): number {
+  try {
+    const w = Number(localStorage.getItem(WIDTH_KEY))
+    return Number.isFinite(w) && w > 0 ? clampWidth(w) : WIDTH_DEFAULT
+  } catch {
+    return WIDTH_DEFAULT
+  }
+}
+
+/** Griff am linken Rand: ziehen ändert die Breite, Doppelklick stellt zurück. */
+function ResizeGrip({ width, onChange }: { width: number; onChange: (w: number, done: boolean) => void }): JSX.Element {
+  const drag = useRef<{ x: number; w: number } | null>(null)
+  return (
+    <div
+      data-testid="claude-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Breite des Claude-Fensters"
+      aria-valuenow={width}
+      tabIndex={0}
+      title="Ziehen: Breite ändern · Doppelklick: Standardbreite"
+      onPointerDown={(e) => {
+        e.preventDefault()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { x: e.clientX, w: width }
+      }}
+      onPointerMove={(e) => {
+        if (drag.current) onChange(drag.current.w + (drag.current.x - e.clientX), false)
+      }}
+      onPointerUp={(e) => {
+        if (!drag.current) return
+        onChange(drag.current.w + (drag.current.x - e.clientX), true)
+        drag.current = null
+      }}
+      onPointerCancel={() => {
+        drag.current = null
+      }}
+      onDoubleClick={() => onChange(WIDTH_DEFAULT, true)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') onChange(width + 24, true)
+        if (e.key === 'ArrowRight') onChange(width - 24, true)
+      }}
+      className="absolute -left-[3px] top-0 z-20 h-full w-[6px] cursor-col-resize outline-none hover:bg-primary/50 focus-visible:bg-primary/60 active:bg-primary/70"
+    />
+  )
+}
+
 export default function PropertiesPanel(): JSX.Element {
+  const [claudeWidth, setClaudeWidth] = useState(storedWidth)
+  const resize = (w: number, done: boolean): void => {
+    const v = clampWidth(w)
+    setClaudeWidth(v)
+    if (!done) return
+    try {
+      localStorage.setItem(WIDTH_KEY, String(v))
+    } catch {
+      /* gilt dann nur für diese Sitzung */
+    }
+  }
+  // Wird das Programmfenster schmaler, darf das Seitenfenster das Dokument nicht verdrängen.
+  useEffect(() => {
+    const fit = (): void => setClaudeWidth((w) => clampWidth(w))
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [])
+
   const rightTab = usePdfStore((s) => s.rightTab)
   const setRightTab = usePdfStore((s) => s.setRightTab)
   const annotations = usePdfStore((s) => s.annotations)
@@ -42,7 +114,12 @@ export default function PropertiesPanel(): JSX.Element {
   ]
 
   return (
-    <aside className={`flex ${rightTab === 'claude' ? 'w-[400px]' : 'w-[296px]'} shrink-0 flex-col border-l border-chrome-600 bg-chrome-800`}>
+    <aside
+      data-testid="right-panel"
+      className="relative flex shrink-0 flex-col border-l border-chrome-600 bg-chrome-800"
+      style={{ width: rightTab === 'claude' ? claudeWidth : 296 }}
+    >
+      {rightTab === 'claude' && <ResizeGrip width={claudeWidth} onChange={resize} />}
       <div className="flex h-[38px] items-center gap-0.5 border-b border-chrome-600 px-1.5">
         {tabs.map((t) => (
           <button

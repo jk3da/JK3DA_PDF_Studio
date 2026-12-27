@@ -1,5 +1,3 @@
-import { usePdfStore } from './state/store'
-
 export interface RecentFile {
   path: string
   name: string
@@ -33,18 +31,5 @@ export function removeRecent(path: string): void {
     localStorage.setItem(KEY, JSON.stringify(loadRecents().filter((r) => r.path !== path)))
   } catch {
     /* ignorieren */
-  }
-}
-
-/** Öffnet einen Eintrag; verschwundene Dateien fliegen aus dem Verlauf. */
-export async function openRecentFile(r: RecentFile): Promise<void> {
-  const store = usePdfStore.getState()
-  const res = await window.jk3da.openPdfPath(r.path)
-  if (res) {
-    store.setDocument(res.bytes, res.name, res.path)
-    addRecent(res.path, res.name)
-  } else {
-    removeRecent(r.path)
-    store.setStatus('Datei nicht gefunden — aus dem Verlauf entfernt.')
   }
 }

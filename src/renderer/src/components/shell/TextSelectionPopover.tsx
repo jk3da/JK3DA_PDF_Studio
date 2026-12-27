@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../ui/icons'
 import { usePdfStore } from '../../lib/state/store'
 import type { Annotation } from '../../lib/annotations/types'
+import { useChatStore } from '../../lib/claude/chat'
+import { MAX_QUOTE } from '../../lib/claude/format'
 
 interface SelInfo {
   page: number
@@ -132,10 +134,19 @@ export default function TextSelectionPopover(): JSX.Element | null {
     finish()
   }
 
+  // Markierte Stelle als Bezug ins Claude-Fenster geben und es öffnen.
+  const askClaude = (): void => {
+    const text = info.text.trim()
+    if (text) useChatStore.getState().setQuote({ text: text.slice(0, MAX_QUOTE), page: info.page })
+    usePdfStore.getState().setRightTab('claude')
+    useChatStore.getState().setView('chat')
+    setInfo(null)
+  }
+
   return (
     <div
       className="fixed z-[70] flex items-center gap-0.5 rounded-panel border border-chrome-600 bg-chrome-900/95 p-1 shadow-menu backdrop-blur"
-      style={{ left: Math.min(info.bx, window.innerWidth - 180), top: Math.min(info.by + 8, window.innerHeight - 48) }}
+      style={{ left: Math.min(info.bx, window.innerWidth - 220), top: Math.min(info.by + 8, window.innerHeight - 48) }}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <PopBtn icon="highlight" title="Markieren" onClick={() => make('highlight')} />
@@ -143,6 +154,7 @@ export default function TextSelectionPopover(): JSX.Element | null {
       <PopBtn icon="strikethrough" title="Durchstreichen" onClick={() => make('strike')} />
       <div className="mx-0.5 h-5 w-px bg-chrome-600" />
       <PopBtn icon="duplicate" title="Kopieren" onClick={copy} />
+      <PopBtn icon="callout" title="Claude zu dieser Stelle fragen" onClick={askClaude} />
     </div>
   )
 }

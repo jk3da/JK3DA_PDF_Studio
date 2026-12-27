@@ -1,65 +1,74 @@
-import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib'
+import { rgb, type PDFDocument, type PDFPage } from 'pdf-lib'
+import { loadPdf } from './doc'
+import { FontBook, type FontLoader } from './fonts'
+import { beginUpright, endUpright, pageGeometry, type PageGeometry } from './geometry'
+
+/**
+ * Stempelt Text auf alle Seiten. Gezeichnet wird im aufrechten Raum der
+ * angezeigten Seite — gedrehte oder beschnittene Seiten sehen aus wie erwartet.
+ */
+function onEachPage(doc: PDFDocument, draw: (page: PDFPage, g: PageGeometry, index: number, total: number) => void): void {
+  const pages = doc.getPages()
+  pages.forEach((page, i) => {
+    const g = pageGeometry(page)
+    beginUpright(page, g)
+    draw(page, g, i, pages.length)
+    endUpright(page, g)
+  })
+}
 
 /** Diagonales Wasserzeichen auf alle Seiten. */
 export async function addWatermark(
   bytes: Uint8Array,
-  opts: { text: string; opacity: number; fontSize: number }
+  opts: { text: string; opacity: number; fontSize: number },
+  fonts?: FontLoader
 ): Promise<Uint8Array> {
-  const doc = await PDFDocument.load(bytes)
-  const font = await doc.embedFont(StandardFonts.HelveticaBold)
+  const doc = await loadPdf(bytes)
+  const font = await new FontBook(doc, fonts).forText(opts.text, 'sans', true)
+  const text = font.clean(opts.text)
   const c = Math.cos(Math.PI / 4)
   const s = Math.sin(Math.PI / 4)
-  for (const page of doc.getPages()) {
-    const { width, height } = page.getSize()
-    const tw = font.widthOfTextAtSize(opts.text, opts.fontSize)
-    page.drawText(opts.text, {
-      x: width / 2 - (tw / 2) * c,
-      y: height / 2 - (tw / 2) * s,
+  const tw = font.width(text, opts.fontSize)
+  onEachPage(doc, (page, g) => {
+    font.draw(page, text, {
+      x: g.width / 2 - (tw / 2) * c,
+      y: g.height / 2 - (tw / 2) * s,
       size: opts.fontSize,
-      font,
       color: rgb(0.5, 0.5, 0.5),
       opacity: opts.opacity,
-      rotate: degrees(45)
+      rotate: 45
     })
-  }
+  })
   return doc.save()
 }
 
 /** Kopf-/Fußzeile (mittig) auf alle Seiten. */
 export async function addHeaderFooter(
   bytes: Uint8Array,
-  opts: { header: string; footer: string }
+  opts: { header: string; footer: string },
+  fonts?: FontLoader
 ): Promise<Uint8Array> {
-  const doc = await PDFDocument.load(bytes)
-  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const doc = await loadPdf(bytes)
+  const font = await new FontBook(doc, fonts).forText(opts.header + opts.footer, 'sans')
   const size = 9
-  const col = rgb(0.3, 0.3, 0.3)
-  for (const page of doc.getPages()) {
-    const { width, height } = page.getSize()
-    if (opts.header.trim()) {
-      const tw = font.widthOfTextAtSize(opts.header, size)
-      page.drawText(opts.header, { x: width / 2 - tw / 2, y: height - 26, size, font, color: col })
-    }
-    if (opts.footer.trim()) {
-      const tw = font.widthOfTextAtSize(opts.footer, size)
-      page.drawText(opts.footer, { x: width / 2 - tw / 2, y: 14, size, font, color: col })
-    }
-  }
+  const color = rgb(0.3, 0.3, 0.3)
+  const header = font.clean(opts.header).trim()
+  const footer = font.clean(opts.footer).trim()
+  onEachPage(doc, (page, g) => {
+    if (header) font.draw(page, header, { x: g.width / 2 - font.width(header, size) / 2, y: g.height - 26, size, color })
+    if (footer) font.draw(page, footer, { x: g.width / 2 - font.width(footer, size) / 2, y: 14, size, color })
+  })
   return doc.save()
 }
 
 /** Seitenzahlen "n / N" mittig unten. */
 export async function addPageNumbers(bytes: Uint8Array): Promise<Uint8Array> {
-  const doc = await PDFDocument.load(bytes)
-  const font = await doc.embedFont(StandardFonts.Helvetica)
-  const pages = doc.getPages()
-  const n = pages.length
-  pages.forEach((page, i) => {
-    const { width } = page.getSize()
+  const doc = await loadPdf(bytes)
+  const font = await new FontBook(doc).forText('', 'sans')
+  const size = 10
+  onEachPage(doc, (page, g, i, n) => {
     const label = `${i + 1} / ${n}`
-    const size = 10
-    const tw = font.widthOfTextAtSize(label, size)
-    page.drawText(label, { x: width / 2 - tw / 2, y: 22, size, font, color: rgb(0.3, 0.3, 0.3) })
+    font.draw(page, label, { x: g.width / 2 - font.width(label, size) / 2, y: 22, size, color: rgb(0.3, 0.3, 0.3) })
   })
   return doc.save()
 }

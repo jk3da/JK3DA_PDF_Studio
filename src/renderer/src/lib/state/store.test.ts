@@ -214,3 +214,141 @@ describe('store: tabs', () => {
     expect(st().anyDirty()).toBe(true)
   })
 })
+
+describe('store: Dokument-Änderungen sind rückgängig machbar', () => {
+  const B0 = new Uint8Array([0])
+  const B1 = new Uint8Array([1])
+  const B2 = new Uint8Array([2])
+  const st = (): ReturnType<typeof usePdfStore.getState> => usePdfStore.getState()
+
+  it('commitBytes ersetzt das Dokument, behält Annotationen und markiert als geändert', () => {
+    st().setDocument(B0, 'a.pdf', 'C:/a.pdf')
+    st().addAnnotation(rect('a'))
+    st().setDirty(false)
+    expect(st().commitBytes(B1)).toBe(true)
+    expect(st().bytes).toBe(B1)
+    expect(st().annotations.map((a) => a.id)).toEqual(['a'])
+    expect(st().dirty).toBe(true)
+  })
+
+  it('Strg+Z holt das vorige Dokument samt Annotationen zurück, Strg+Y stellt wieder her', () => {
+    st().setDocument(B0, 'a.pdf', 'C:/a.pdf')
+    st().addAnnotation(rect('a'))
+    st().commitBytes(B1, { annotations: [] })
+    expect(st().annotations).toHaveLength(0)
+    st().undo()
+    expect(st().bytes).toBe(B0)
+    expect(st().annotations.map((a) => a.id)).toEqual(['a'])
+    st().redo()
+    expect(st().bytes).toBe(B1)
+    expect(st().annotations).toHaveLength(0)
+    st().undo()
+    expect(st().bytes).toBe(B0)
+  })
+
+  it('gemischte Schritte laufen in der richtigen Reihenfolge zurück', () => {
+    st().setDocument(B0, 'a.pdf', 'C:/a.pdf')
+    st().commitBytes(B1)
+    st().addAnnotation(rect('a'))
+    st().commitBytes(B2)
+    st().undo() // B2 → B1
+    expect(st().bytes).toBe(B1)
+    expect(st().annotations).toHaveLength(1)
+    st().undo() // Annotation weg, Dokument bleibt
+    expect(st().bytes).toBe(B1)
+    expect(st().annotations).toHaveLength(0)
+    st().undo() // B1 → B0
+    expect(st().bytes).toBe(B0)
+    st().redo()
+    st().redo()
+    st().redo()
+    expect(st().bytes).toBe(B2)
+    expect(st().annotations).toHaveLength(1)
+  })
+
+  it('reine Annotations-Schritte fassen das Dokument nicht an', () => {
+    st().setDocument(B0, 'a.pdf', 'C:/a.pdf')
+    st().addAnnotation(rect('a'))
+    st().undo()
+    expect(st().bytes).toBe(B0)
+    expect(st().doc).toBeNull()
+  })
+
+  it('expect: ein überholtes Ergebnis wird nicht übernommen', () => {
+    st().setDocument(B0, 'a.pdf', 'C:/a.pdf')
+    const seen = { bytes: B0, annotations: st().annotations }
+    st().addAnnotation(rect('a'))
+    expect(st().commitBytes(B1, { expect: seen })).toBe(false)
+    expect(st().bytes).toBe(B0)
+    expect(st().annotations).toHaveLength(1)
+  })
+
+  it('tabId: das Ergebnis landet im Tab, in dem der Vorgang begann — auch wenn ein anderer offen ist', () => {
+    st().setDocument(B0, 'a.pdf', 'C:/a.pdf')
+    const tabA = st().activeTabId as string
+    st().addAnnotation(rect('a'))
+    st().setDocument(B2, 'b.pdf', 'C:/b.pdf')
+    expect(st().commitBytes(B1, { tabId: tabA, annotations: [] })).toBe(true)
+    // Der sichtbare Tab ist unberührt …
+    expect(st().bytes).toBe(B2)
+    expect(st().dirty).toBe(false)
+    // … Tab A hat das Ergebnis und lässt es sich zurücknehmen.
+    expect(st().tabDoc(tabA)).toEqual({ bytes: B1, annotations: [] })
+    st().switchTab(tabA)
+    expect(st().bytes).toBe(B1)
+    expect(st().dirty).toBe(true)
+    st().undo()
+    expect(st().bytes).toBe(B0)
+    expect(st().annotations.map((a) => a.id)).toEqual(['a'])
+  })
+
+  it('ein geschlossener Tab nimmt nichts mehr an', () => {
+    st().setDocument(B0, 'a.pdf', 'C:/a.pdf')
+    const tabA = st().activeTabId as string
+    st().setDocument(B2, 'b.pdf', 'C:/b.pdf')
+    st().closeTab(tabA)
+    expect(st().commitBytes(B1, { tabId: tabA })).toBe(false)
+    expect(st().bytes).toBe(B2)
+  })
+
+  it('markSaved: gespeichert heißt nur dann sauber, wenn seitdem nichts geändert wurde', () => {
+    st().setDocument(B0, 'a.pdf', 'C:/a.pdf')
+    const tab = st().activeTabId as string
+    st().addAnnotation(rect('a'))
+    const saved = { bytes: B0, annotations: st().annotations }
+    st().markSaved(tab, { savePath: 'C:/out.pdf', expect: saved })
+    expect(st().dirty).toBe(false)
+    expect(st().savePath).toBe('C:/out.pdf')
+    st().addAnnotation(rect('b'))
+    st().markSaved(tab, { expect: saved })
+    expect(st().dirty).toBe(true)
+  })
+
+  it('markSaved wirkt auch auf einen Tab im Hintergrund', () => {
+    st().setDocument(B0, 'a.pdf', 'C:/a.pdf')
+    const tabA = st().activeTabId as string
+    st().addAnnotation(rect('a'))
+    st().setDocument(B2, 'b.pdf', 'C:/b.pdf')
+    st().addAnnotation(rect('b'))
+    st().markSaved(tabA, { savePath: 'C:/a-neu.pdf' })
+    expect(st().dirty).toBe(true)
+    expect(st().savePath).toBeNull()
+    st().switchTab(tabA)
+    expect(st().dirty).toBe(false)
+    expect(st().savePath).toBe('C:/a-neu.pdf')
+  })
+
+  it('der Verlauf hält Dokument-Kopien nur bis zur Speichergrenze', async () => {
+    const { HISTORY_BYTES_BUDGET } = await import('./store')
+    const big = (): Uint8Array => new Uint8Array(Math.floor(HISTORY_BYTES_BUDGET * 0.4))
+    st().setDocument(big(), 'a.pdf', 'C:/a.pdf')
+    st().commitBytes(big())
+    st().commitBytes(big())
+    expect(st().past).toHaveLength(2)
+    st().commitBytes(big()) // drei Kopien wären 120 % — die älteste fällt weg
+    expect(st().past).toHaveLength(2)
+    st().undo()
+    st().undo()
+    expect(st().past).toHaveLength(0)
+  })
+})

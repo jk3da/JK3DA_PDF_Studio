@@ -12,9 +12,12 @@ import { pdfjs } from '../pdf/pdfjs'
 import { flattenAnnotations } from '../pdf/flatten'
 import { readFieldLayout, fillFields, flattenForm } from '../pdf/forms'
 import { applyRedactionToDoc } from '../pdf/redactApply'
+import { changeDocument } from '../pdf/applyOp'
 import { loadSignatures } from '../signatures'
-import { addRecent } from '../recents'
+import { openPdfBytes } from '../pdf/open'
 import { useClaudeStore } from './state'
+import { showPage as goToPageInView } from '../view/navigate'
+import { DECLINED_REPLY, READ_ONLY_REPLY, gateTool } from './chat'
 
 type Args = Record<string, unknown>
 type Result = { content: ClaudeToolContent[]; isError?: boolean }
@@ -64,11 +67,7 @@ async function checkPage(doc: PDFDocumentProxy, p: number): Promise<void> {
 }
 
 /** Seiten-Navigation wie in der App (Einzelseite blättert, sonst scrollen). */
-function showPage(p: number): void {
-  const st = store()
-  if (st.layoutMode === 'single') st.setCurrentPage(p)
-  else document.getElementById(`pdf-page-${p}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-}
+const showPage = (p: number): void => goToPageInView(p, { smooth: true })
 
 // ------------------------------------------------------------------ Tools
 
@@ -107,9 +106,9 @@ async function openDocument(args: Args): Promise<Result> {
   if (!path) throw new ToolError('Missing "path".')
   const f = await window.jk3da.openPdfPath(path)
   if (!f) throw new ToolError(`Could not open "${path}".`)
-  store().setDocument(f.bytes, f.name, f.path)
-  addRecent(f.path, f.name)
-  const doc = await pdfDoc(f.bytes)
+  // Geschützte PDFs: der Nutzer wird in der App nach dem Passwort gefragt.
+  if (!(await openPdfBytes(f.bytes, f.name, f.path))) throw new ToolError(`"${f.name}" is password-protected and the user cancelled the password prompt.`)
+  const doc = await pdfDoc(requireBytes())
   return text(`Opened ${f.name} (${doc.numPages} pages) in its own tab.`)
 }
 
@@ -230,12 +229,15 @@ async function fillFormFields(args: Args): Promise<Result> {
   const bytes = requireBytes()
   const values = args['values']
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw new ToolError('"values" must be an object.')
-  const r = await fillFields(bytes, values as Record<string, unknown>)
-  let out = r.bytes
-  if (args['flatten'] === true && r.applied.length) out = await flattenForm(out)
-  // patchBytes behält Annotationen + History (anders als replaceBytes).
-  if (out !== bytes) store().patchBytes(out)
-  store().setStatus(`Claude: ${r.applied.length} Formularfeld(er) ausgefüllt${args['flatten'] === true ? ' & festgeschrieben' : ''}`)
+  const flatten = args['flatten'] === true
+  let r: Awaited<ReturnType<typeof fillFields>> = { bytes, applied: [], errors: [] }
+  // Annotationen bleiben erhalten; das Ausfüllen ist ein eigener Rückgängig-Schritt.
+  const ok = await changeDocument('Claude: Formular ausfüllen', async (doc) => {
+    r = await fillFields(doc.bytes, values as Record<string, unknown>)
+    const out = flatten && r.applied.length ? await flattenForm(r.bytes) : r.bytes
+    return { bytes: out, status: `Claude: ${r.applied.length} Formularfeld(er) ausgefüllt${flatten ? ' & festgeschrieben' : ''}` }
+  })
+  if (!ok) throw new ToolError(store().status || 'The form could not be filled.')
   return {
     content: [{ type: 'text', text: JSON.stringify({ applied: r.applied, errors: r.errors, flattened: args['flatten'] === true }, null, 2) }],
     isError: r.applied.length === 0 && r.errors.length > 0
@@ -383,11 +385,10 @@ async function goToPage(args: Args): Promise<Result> {
 async function applyRedactions(): Promise<Result> {
   requireBytes()
   if (!store().annotations.some((a) => a.type === 'redact')) return text('There are no redaction marks.')
-  await applyRedactionToDoc() // fragt den Nutzer (window.confirm)
-  const stillMarked = store().annotations.some((a) => a.type === 'redact')
-  return stillMarked
-    ? { content: [{ type: 'text', text: 'The user declined — redactions were NOT applied.' }], isError: true }
-    : text('Redactions applied permanently (other pending annotations were reset as well).')
+  const applied = await applyRedactionToDoc() // fragt den Nutzer (window.confirm)
+  return !applied
+    ? { content: [{ type: 'text', text: `Redactions were NOT applied (${store().status || 'the user declined'}).` }], isError: true }
+    : text('Redactions applied. Annotations and form fields on the redacted pages were baked into the page image; annotations on other pages stay editable.')
 }
 
 async function saveDocument(args: Args): Promise<Result> {
@@ -397,19 +398,22 @@ async function saveDocument(args: Args): Promise<Result> {
     throw new ToolError('Unapplied redaction marks exist. Call apply_redactions first or remove those marks — saving now would leave the content readable.')
   }
   const out = await flattenAnnotations(bytes, st.annotations)
+  // Gespeichert wird genau dieser Stand des Tabs, in dem Claude gerade arbeitet.
+  const tabId = st.activeTabId
+  const expect = { bytes, annotations: st.annotations }
   const base = (st.name ?? 'dokument').replace(/\.pdf$/i, '')
   const path = typeof args['path'] === 'string' ? args['path'].trim() : ''
   if (!path) {
     st.setStatus('Claude möchte speichern — bitte Ziel wählen …')
     const saved = await window.jk3da.savePdf(out, `${base}-bearbeitet.pdf`)
     if (!saved) return { content: [{ type: 'text', text: 'The user cancelled the save dialog.' }], isError: true }
-    store().setDirty(false)
+    if (tabId) store().markSaved(tabId, { savePath: saved.path, expect })
     store().setStatus(`Claude: gespeichert als ${saved.name}`)
     return text(`Saved to ${saved.path}`)
   }
   const r = await window.jk3da.claude.writePdf({ path, bytes: out, overwrite: args['overwrite'] === true, originalPath: st.path })
   if (!r.ok) throw new ToolError(r.error)
-  store().setDirty(false)
+  if (tabId) store().markSaved(tabId, { expect })
   store().setStatus(`Claude: gespeichert als ${r.name}`)
   return text(`Saved to ${r.path}`)
 }
@@ -435,6 +439,14 @@ const TOOLS: Record<string, (a: Args) => Promise<Result> | Result> = {
 }
 
 export async function runClaudeTool(req: ClaudeToolRequest): Promise<ClaudeToolResponse> {
+  // Aufrufe aus dem Seitenfenster richten sich nach der dort gewählten Arbeitsweise:
+  // sofort ändern, vorher fragen oder nur lesen.
+  if (req.panel) {
+    const gate = await gateTool(req.tool, req.args ?? {})
+    if (gate !== 'allow') {
+      return { id: req.id, isError: true, content: [{ type: 'text', text: gate === 'read-only' ? READ_ONLY_REPLY : DECLINED_REPLY }] }
+    }
+  }
   const ui = useClaudeStore.getState()
   ui.begin(req.tool)
   try {
