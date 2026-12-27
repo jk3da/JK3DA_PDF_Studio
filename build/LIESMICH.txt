@@ -1,5 +1,5 @@
 ============================================================
- JK3DA PDF Studio 1.5
+ JK3DA PDF Studio 1.6
  Kostenloser PDF-Editor — komplett offline
 ============================================================
 
@@ -12,7 +12,18 @@ Ein vollwertiger PDF-Editor für Windows:
   • Seiten drehen, löschen, verschieben, zusammenführen, aufteilen
   • Formulare ausfüllen, Text schwärzen (echtes Schwärzen!),
     Wasserzeichen, Passwortschutz, PDF aus Bildern u.v.m.*
-  • NEU in 1.5: Textrahmen aufziehen und sofort schreiben, Schriftart,
+  • NEU in 1.6: Texterkennung (OCR) ist eingebaut und verlustfrei —
+    die Seiten bleiben, wie sie sind, der Text wird durchsuchbar;
+    Formular und Lesezeichen bleiben erhalten.
+  • NEU in 1.6: große Dokumente öffnen und blättern schneller, Links
+    im PDF sind anklickbar, Suchtreffer werden hervorgehoben
+    (Enter / F3 = nächster Treffer). Dazu viele Fehlerkorrekturen,
+    u. a. gedrehte Seiten, Sonderzeichen, Drucken, Strg+S.
+  • NEU in 1.6: Claude-Seitenfenster ausgebaut — formatierte
+    Antworten, Modell wählbar, Arbeitsweise „Ändern erlaubt“ /
+    „Vorher fragen“ / „Nur lesen“, Bilder und markierter Text als
+    Bezug, Verlauf mit Suche.
+  • Textrahmen aufziehen und sofort schreiben, Schriftart,
     fett/kursiv, Ausrichtung, Füllfarben, Deckkraft für alles,
     Rechtsklick-Menü überall, Strg+C/V/D und weitere Standard-Kürzel
   • Claude merkt sich auf Wunsch Dinge über dich (z. B.
@@ -37,12 +48,12 @@ geht an Claude. Standardmäßig ist das AUS.
 Welche Datei nehme ich?
 -----------------------
   Ordner "Installation":
-     JK3DA PDF Studio-1.5.0-Setup.exe
+     JK3DA PDF Studio-1.6.0-Setup.exe
      → Normale Installation. Danach findest du die App im Startmenü
        und kannst PDFs per Rechtsklick → "Öffnen mit" öffnen.
 
   Ordner "Portable":
-     JK3DA PDF Studio-1.5.0-Portable.exe
+     JK3DA PDF Studio-1.6.0-Portable.exe
      → Keine Installation nötig. Einfach doppelklicken — läuft auch
        vom USB-Stick. (Erster Start dauert einen Moment.)
 
