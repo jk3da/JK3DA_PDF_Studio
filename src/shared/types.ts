@@ -210,6 +210,7 @@ export const IPC = {
   systemFont: 'file:systemFont',
   writePdfPath: 'file:writePdfPath',
   openExternal: 'app:openExternal',
+  licenses: 'app:licenses',
   winMinimize: 'win:minimize',
   winMaximizeToggle: 'win:maximizeToggle',
   winClose: 'win:close',

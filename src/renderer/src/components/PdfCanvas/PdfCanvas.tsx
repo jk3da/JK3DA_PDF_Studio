@@ -46,7 +46,7 @@ export default function PdfCanvas(): JSX.Element {
     // Änderung neu geladen, bleibt die Meldung des Vorgangs stehen ("… fertig", "Rückgängig").
     const announce = shownTab.current !== usePdfStore.getState().activeTabId
     if (announce) setStatus('Lade Dokument …')
-    const task = pdfjsLib.getDocument({ data: bytes.slice(0) })
+    const task = pdfjsLib.getDocument({ data: bytes.slice(0), isEvalSupported: false })
     task.promise
       .then((loaded) => {
         if (cancelled) {

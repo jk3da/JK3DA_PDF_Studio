@@ -11,7 +11,7 @@ export async function exportToImages(format: 'png' | 'jpeg', scale = 2): Promise
   store.setStatus('Rendere Seiten …')
   try {
     const flat = annotations.length ? await flattenAnnotations(bytes, annotations) : bytes
-    const doc = await pdfjsLib.getDocument({ data: flat.slice(0) }).promise
+    const doc = await pdfjsLib.getDocument({ data: flat.slice(0), isEvalSupported: false }).promise
     const base = (name ?? 'dokument').replace(/\.pdf$/i, '')
     const ext = format === 'png' ? 'png' : 'jpg'
     const files: { name: string; bytes: Uint8Array }[] = []

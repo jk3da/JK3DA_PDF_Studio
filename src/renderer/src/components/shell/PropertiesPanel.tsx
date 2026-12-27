@@ -120,17 +120,17 @@ export default function PropertiesPanel(): JSX.Element {
       style={{ width: rightTab === 'claude' ? claudeWidth : 296 }}
     >
       {rightTab === 'claude' && <ResizeGrip width={claudeWidth} onChange={resize} />}
-      <div className="flex h-[38px] items-center gap-0.5 border-b border-chrome-600 px-1.5">
+      <div data-testid="right-tabs" className="flex h-[38px] items-center gap-0.5 whitespace-nowrap border-b border-chrome-600 px-1.5">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setRightTab(t.id)}
-            className={`flex h-[37px] items-center gap-1.5 border-b-2 px-2.5 text-ui font-semibold ${
+            className={`flex h-[37px] min-w-0 items-center gap-1.5 border-b-2 px-2 text-ui font-semibold ${
               rightTab === t.id ? 'border-primary text-ink' : 'border-transparent text-ink-muted hover:text-ink'
             }`}
           >
-            <Icon name={t.icon} size={16} /> {t.label}
+            {(rightTab === 'claude' || rightTab === t.id) && <Icon name={t.icon} size={16} />} {t.label}
           </button>
         ))}
       </div>

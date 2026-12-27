@@ -54,7 +54,7 @@ function requireBytes(): Uint8Array {
 let cache: { bytes: Uint8Array; doc: PDFDocumentProxy } | null = null
 async function pdfDoc(bytes: Uint8Array): Promise<PDFDocumentProxy> {
   if (cache?.bytes === bytes) return cache.doc
-  const doc = await pdfjs.getDocument({ data: bytes.slice(0) }).promise
+  const doc = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false }).promise
   void cache?.doc.destroy()
   cache = { bytes, doc }
   return doc
@@ -187,7 +187,7 @@ async function renderPage(args: Args): Promise<Result> {
   // Vorschau inkl. Anmerkungen = genau das, was beim Speichern herauskäme
   // (nicht angewendete Schwärzungen werden vom Flatten bewusst NICHT eingebrannt).
   if (includeAnn && anns.some((a) => a.page === p)) src = await flattenAnnotations(bytes, anns)
-  const doc = src === bytes ? await pdfDoc(bytes) : await pdfjs.getDocument({ data: src.slice(0) }).promise
+  const doc = src === bytes ? await pdfDoc(bytes) : await pdfjs.getDocument({ data: src.slice(0), isEvalSupported: false }).promise
   try {
     await checkPage(doc, p)
     const page = await doc.getPage(p)

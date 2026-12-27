@@ -65,6 +65,14 @@ body {
   border: 3px solid transparent;
   background-clip: content-box;
 }
+/* Wo sich zwei Rollbalken treffen, bliebe sonst ein weißes Quadrat stehen. */
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* Schmale Leisten bleiben mit dem Mausrad rollbar, zeigen aber keinen Balken. */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
 ::-webkit-scrollbar-thumb:hover {
   background: #5a6472;
   background-clip: content-box;

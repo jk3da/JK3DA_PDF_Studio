@@ -58,7 +58,7 @@ export default function TabBar({ onOpen }: { onOpen: () => void }): JSX.Element 
                 active ? '' : dirty ? 'hidden group-hover:grid' : 'invisible group-hover:visible'
               }`}
             >
-              <Icon name="close" size={12} />
+              <Icon name="x" size={12} />
             </button>
           </div>
         )

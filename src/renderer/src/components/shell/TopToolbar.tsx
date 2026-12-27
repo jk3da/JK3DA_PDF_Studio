@@ -42,7 +42,7 @@ export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Elem
   const jump = (): void => go(Number(pageInput) || 1)
 
   return (
-    <div className="flex h-toolbar shrink-0 items-center gap-0.5 border-b border-chrome-900 bg-chrome-800 px-2 text-ink shadow-toolbar">
+    <div data-testid="top-toolbar" className="flex h-toolbar shrink-0 items-center gap-0.5 whitespace-nowrap border-b border-chrome-900 bg-chrome-800 px-2 text-ink shadow-toolbar [&>*]:shrink-0">
       <button type="button" onClick={onOpen} title="PDF öffnen  Strg+O" className={iconBtn}>
         <Icon name="open" />
       </button>
@@ -123,7 +123,8 @@ export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Elem
         <Icon name="field-text" />
       </button>
 
-      <div className="mr-1.5 inline-flex gap-0.5 rounded-control border border-chrome-600 bg-chrome-700 p-0.5">
+      {/* Bei sehr schmalem Fenster weichen Layout und Vollbild — beides steht auch im Menü „Ansicht“. */}
+      <div className="mr-1.5 inline-flex gap-0.5 rounded-control border border-chrome-600 bg-chrome-700 p-0.5 max-[1040px]:hidden">
         {LAYOUTS.map((l) => (
           <button
             key={l.id}
@@ -136,7 +137,7 @@ export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Elem
           </button>
         ))}
       </div>
-      <button type="button" onClick={() => void window.jk3da.toggleFullscreen()} title="Vollbild" className={iconBtn}>
+      <button type="button" onClick={() => void window.jk3da.toggleFullscreen()} title="Vollbild  F11" className={`${iconBtn} max-[1040px]:hidden`}>
         <Icon name="fullscreen" />
       </button>
 
@@ -146,7 +147,7 @@ export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Elem
         title="Claude im Seitenfenster"
         className={`inline-flex h-8 items-center gap-1.5 rounded-control px-2.5 text-ui font-semibold ${rightTab === 'claude' ? 'bg-chrome-600 text-ink' : 'text-ink-muted hover:bg-chrome-700 hover:text-ink'}`}
       >
-        <Icon name="callout" size={16} /> Claude
+        <Icon name="callout" size={16} /> <span className="max-[1100px]:hidden">Claude</span>
       </button>
 
       <Divider />
@@ -158,7 +159,7 @@ export default function TopToolbar({ onOpen }: { onOpen: () => void }): JSX.Elem
         title="Speichern unter  Strg+Umschalt+S"
         className="inline-flex h-9 items-center gap-2 rounded-control bg-primary px-3.5 text-ui font-semibold text-white hover:bg-primary-hover disabled:opacity-40"
       >
-        <Icon name="save" size={16} /> Speichern unter
+        <Icon name="save" size={16} /> <span className="max-[1240px]:hidden">Speichern unter</span>
       </button>
     </div>
   )

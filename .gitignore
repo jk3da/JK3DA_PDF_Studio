@@ -13,3 +13,8 @@ resources/bin/win/*
 !resources/bin/win/.gitkeep
 !resources/bin/win/BINARIES.md
 !resources/bin/win/tesseract-LICENSE.txt
+
+# Lokale Arbeitsnotizen und Assistenten-Dateien — nie ins Repo
+HANDOVER.md
+CLAUDE.md
+.claude/

@@ -16,6 +16,8 @@ export const ICONS: Record<string, ReactNode> = {
   "save-as": (<><path d="M13 20H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10l4 4v3"/><path d="M8 4v4h6V4"/><path d="M16 20h6m0 0-2.4-2.4M22 20l-2.4 2.4"/></>),
   "print": (<><path d="M7 9V4h10v5"/><path d="M7 18H5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2"/><path d="M7 15h10v5H7z"/><path d="M16.5 12.5h.01"/></>),
   "recent": (<><path d="M3.5 9a9 9 0 1 1-.4 5.5"/><path d="M3 14v-4.5h4.5"/><path d="M12 8v4.2l3 1.8"/></>),
+  // Schlichtes Kreuz für Schließen-Knöpfe (Tab, Dialog); "close" darunter meint „Datei schließen“.
+  "x": (<><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></>),
   "close": (<><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/><path d="M9.5 12.5l5 5M14.5 12.5l-5 5"/></>),
   "new-from-images": (<><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/><circle cx="9.5" cy="12" r="1.1"/><path d="M8 18l2.5-2.5 2 1.5 2-2L17 18"/></>),
   "new-from-office": (<><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/><path d="M8 13h8M8 16h8M11.3 12.5v5"/></>),

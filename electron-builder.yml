@@ -1,6 +1,16 @@
 appId: com.jk3da.pdfstudio
 productName: JK3DA PDF Studio
-copyright: Private, offline use only
+copyright: Copyright © 2026 JK3DA · MIT-Lizenz
+
+# Kleineres Paket: die Bibliotheken stecken bereits fertig gebündelt in out/ —
+# es wird kein node_modules mitgeliefert (package.json hat keine "dependencies").
+# Vom Browser-Kern nur die Sprachdateien für Deutsch und Englisch (Rückfall).
+electronLanguages:
+  - de
+  - en-US
+compression: maximum
+# Keine Aktualisierungs-Automatik: die App lädt nichts aus dem Netz.
+publish: null
 
 directories:
   output: release
@@ -10,18 +20,27 @@ files:
   - out/**/*
   - package.json
 
-# Native Sidecars (qpdf, ghostscript, tesseract, ...) liegen in resources/bin
-# und werden unverändert ins Paket kopiert. Aktuell leer (Phase 0).
+# Mitgelieferte Hilfsprogramme (qpdf) samt ihren Lizenztexten.
 extraResources:
   - from: resources/bin
     to: bin
     filter:
       - '**/*'
+      - '!**/BINARIES.md'
+      - '!**/.gitkeep'
   # stdio-Brücke für Claude Desktop (Claude-Steuerung).
   - from: resources/claude
     to: claude
     filter:
       - '**/*'
+
+# Lizenztexte der enthaltenen Bibliotheken, sichtbar im Programmordner
+# (entsteht beim Bauen, siehe scripts/vite-licenses.ts).
+extraFiles:
+  - from: out/renderer/THIRD-PARTY-LICENSES.txt
+    to: THIRD-PARTY-LICENSES.txt
+  - from: LICENSE
+    to: LICENSE.txt
 
 win:
   target:

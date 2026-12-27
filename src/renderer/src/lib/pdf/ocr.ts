@@ -56,7 +56,7 @@ export function runOcr(lang: OcrLang): Promise<boolean> {
   return changeDocument(LABEL, async ({ bytes }) => {
     const store = usePdfStore.getState
     let cancelled = false
-    const doc = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise
+    const doc = await pdfjsLib.getDocument({ data: bytes.slice(0), isEvalSupported: false }).promise
     const total = doc.numPages
     let done = 0
     const report = (): void => store().setTask({ label: LABEL, done, total, cancel: () => (cancelled = true) })

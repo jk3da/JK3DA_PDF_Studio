@@ -27,7 +27,7 @@ export default function Modal({ title, onClose, children, width = 480 }: Props):
             className="rounded p-1 text-ink-muted hover:bg-chrome-700 hover:text-ink"
             title="Schließen (Esc)"
           >
-            <Icon name="close" size={16} />
+            <Icon name="x" size={16} />
           </button>
         </div>
         <div className="p-4">{children}</div>

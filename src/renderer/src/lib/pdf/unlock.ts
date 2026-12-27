@@ -58,7 +58,7 @@ export async function unlockForUse(bytes: Uint8Array, name: string): Promise<Unl
     if (res.status === 'plain') return { bytes, protection: null }
     if (res.status === 'ok') return { bytes: res.bytes, protection: res.protection }
     if (res.status === 'no-qpdf') {
-      store.setStatus('Geschütztes PDF: qpdf fehlt — Anzeigen geht evtl., Bearbeiten nicht.')
+      store.setStatus('Geschütztes PDF: Das Hilfsprogramm zum Entsperren fehlt — bitte die App neu installieren. Anzeigen geht evtl., Bearbeiten nicht.')
       return { bytes, protection: null }
     }
     if (res.status === 'error') {

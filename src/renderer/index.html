@@ -4,9 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!--
-      Offline-first CSP. 'unsafe-eval'/ws: werden nur vom Vite-Dev-Server (HMR) gebraucht
-      und sollten fuer Produktions-Haertung spaeter via Main-Prozess-Header entfernt werden.
-      Kein remote Code: default-src 'self' verbietet jeglichen Netzwerk-Origin.
+      Offline-first CSP: default-src 'self' verbietet jeglichen Netzwerk-Origin, kein remote Code.
+      'unsafe-eval' und ws: braucht nur der Entwicklungs-Server; beim Bauen des fertigen Programms
+      werden sie entfernt (siehe productionCsp in electron.vite.config.ts).
     -->
     <meta
       http-equiv="Content-Security-Policy"

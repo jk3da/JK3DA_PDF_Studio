@@ -48,6 +48,7 @@ const TOOL_KEYS: Record<string, ToolId> = {
 /** Seiten-Navigation, layout-bewusst (Einzelseite blättert, sonst Scroll-Sprung). */
 const goPage = (n: number): void => showPage(n)
 import AboutModal from './components/modals/AboutModal'
+import LicensesModal from './components/modals/LicensesModal'
 import ShortcutsModal from './components/modals/ShortcutsModal'
 import WatermarkModal from './components/modals/WatermarkModal'
 import HeaderFooterModal from './components/modals/HeaderFooterModal'
@@ -410,6 +411,7 @@ export default function App(): JSX.Element {
       {modal === 'forms' && <FormsModal />}
       {modal === 'security' && <SecurityModal />}
       {modal === 'about' && <AboutModal />}
+      {modal === 'licenses' && <LicensesModal />}
       {modal === 'shortcuts' && <ShortcutsModal />}
       {modal === 'watermark' && <WatermarkModal />}
       {modal === 'headerFooter' && <HeaderFooterModal />}

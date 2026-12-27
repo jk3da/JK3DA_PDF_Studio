@@ -32,7 +32,7 @@ export default function ToolRail(): JSX.Element {
   const hasDoc = usePdfStore((s) => s.bytes !== null)
 
   return (
-    <div className="flex w-12 shrink-0 flex-col items-center gap-[3px] overflow-y-auto border-r border-chrome-800 bg-chrome-900 py-2">
+    <div data-testid="tool-rail" className="no-scrollbar flex w-12 shrink-0 flex-col items-center gap-[3px] overflow-y-auto overflow-x-hidden border-r border-chrome-800 bg-chrome-900 py-2 [@media(max-height:800px)]:gap-0.5 [@media(max-height:800px)]:py-1">
       {TOOLS.map((t) => {
         const active = tool === t.id
         return (
@@ -43,7 +43,7 @@ export default function ToolRail(): JSX.Element {
             disabled={!hasDoc}
             title={t.label}
             aria-pressed={active}
-            className={`grid h-9 w-9 shrink-0 place-items-center rounded-control transition-colors disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent ${
+            className={`grid h-8 w-9 shrink-0 place-items-center rounded-control transition-colors [@media(max-height:800px)]:h-7 disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent ${
               active ? 'bg-primary/15 text-primary' : 'text-ink hover:bg-chrome-700'
             }`}
           >
@@ -52,7 +52,7 @@ export default function ToolRail(): JSX.Element {
         )
       })}
 
-      <div className="my-1 h-px w-6 bg-chrome-700" />
+      <div className="my-1 h-px w-6 shrink-0 bg-chrome-700" />
 
       {MODAL_TOOLS.map((t) => (
         <button
@@ -61,7 +61,7 @@ export default function ToolRail(): JSX.Element {
           onClick={() => setModal(t.id)}
           disabled={!hasDoc}
           title={t.label}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-control text-ink transition-colors hover:bg-chrome-700 disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent"
+          className="grid h-8 w-9 shrink-0 place-items-center rounded-control text-ink transition-colors hover:bg-chrome-700 [@media(max-height:800px)]:h-7 disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent"
         >
           <Icon name={t.icon} />
         </button>

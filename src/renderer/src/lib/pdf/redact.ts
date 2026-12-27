@@ -25,7 +25,7 @@ export type Rasterizer = (pageIndex: number, marks: BoxAnnotation[]) => Promise<
 /** Standard: pdf.js rendert in ein Canvas (nur im Renderer verfügbar). */
 async function domRasterizer(bytes: Uint8Array): Promise<{ raster: Rasterizer; close: () => Promise<void> }> {
   const { pdfjs } = await import('./pdfjs')
-  const doc = await pdfjs.getDocument({ data: bytes.slice(0) }).promise
+  const doc = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false }).promise
   return {
     close: () => doc.destroy(),
     raster: async (pageIndex, marks) => {

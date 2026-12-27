@@ -19,9 +19,10 @@
   },
   "include": [
     "electron.vite.config.ts",
+    "scripts/vite-licenses.ts",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*"
   ],
-  "exclude": ["src/**/*.test.ts", "src/**/__testkit__/**"]
+  "exclude": ["src/**/*.test.ts", "scripts/**/*.test.ts", "src/**/__testkit__/**"]
 }

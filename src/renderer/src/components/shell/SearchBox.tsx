@@ -53,7 +53,7 @@ export default function SearchBox(): JSX.Element {
   const count = hits.length === 0 ? (busy || !applied ? '…' : '0') : `${active + 1}/${hits.length}${capped ? '+' : ''}`
 
   return (
-    <div ref={ref} className="relative w-[280px]">
+    <div ref={ref} className="relative w-[280px] min-w-[150px] !shrink">
       <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted">
         <Icon name="search" size={16} />
       </span>

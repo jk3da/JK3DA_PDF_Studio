@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, session } from 'electron'
+import { pathToFileURL } from 'node:url'
 import { join, basename } from 'node:path'
 import { readFile, writeFile, rm, mkdir, rename, mkdtemp } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -114,10 +115,16 @@ function createWindow(): void {
     else rendererDirty = false
   })
 
-  // Offline-first: externe Links niemals im App-Fenster, gar nicht ohne Not.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http')) shell.openExternal(url)
-    return { action: 'deny' }
+  // Offline-first: Die App öffnet von sich aus kein weiteres Fenster und keine Adresse.
+  // Links aus Dokumenten gehen nach Rückfrage über IPC.openExternal — nirgends sonst.
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+
+  // Das Fenster zeigt immer nur die App. Jede andere Navigation (eine fallen gelassene
+  // Datei, ein Link) würde die Oberfläche samt ungespeicherter Arbeit ersetzen.
+  window.webContents.on('will-navigate', (e, url) => {
+    const dev = process.env['ELECTRON_RENDERER_URL']
+    if (isDev && dev && url.startsWith(dev)) return
+    e.preventDefault()
   })
 
   if (isDev) {
@@ -300,13 +307,23 @@ function registerIpc(): void {
       if (canceled || filePaths.length === 0) return null
       const dir = filePaths[0]
       for (const f of payload.files) {
-        await writeFile(join(dir, f.name), Buffer.from(f.bytes))
+        // Nur der Dateiname zählt — nie ein Pfad aus dem Ordner hinaus.
+        await writeFile(join(dir, basename(f.name)), Buffer.from(f.bytes))
       }
       return { dir, count: payload.files.length }
     }
   )
 
-  // Ist ein natives Sidecar (qpdf, gswin64c, tesseract, …) vorhanden?
+  // Lizenztexte der enthaltenen Software (entstehen beim Bauen; in der Entwicklung evtl. nicht da).
+  ipcMain.handle(IPC.licenses, async (): Promise<string | null> => {
+    try {
+      return await readFile(join(__dirname, '../renderer/THIRD-PARTY-LICENSES.txt'), 'utf8')
+    } catch {
+      return null
+    }
+  })
+
+  // Ist ein Hilfsprogramm vorhanden (mitgeliefert: qpdf · installiert: LibreOffice, Ghostscript)?
   ipcMain.handle(IPC.toolAvailable, (_e, name: string): boolean => toolAvailable(name))
 
   // Verschlüsselung/Passwort/Berechtigungen via qpdf.
@@ -394,16 +411,13 @@ function registerIpc(): void {
       const outPath = join(tmpdir(), `jk3da-gs-out-${stamp}.pdf`)
       try {
         await writeFile(inPath, Buffer.from(payload.bytes))
-        const res = await runBinary('gswin64c', [
-          '-sDEVICE=pdfwrite',
-          '-dCompatibilityLevel=1.4',
-          `-dPDFSETTINGS=/${payload.quality}`,
-          '-dNOPAUSE',
-          '-dBATCH',
-          '-dQUIET',
-          `-sOutputFile=${outPath}`,
-          inPath
-        ])
+        const quality = ['screen', 'ebook', 'printer', 'prepress'].includes(payload.quality) ? payload.quality : 'ebook'
+        const res = await runBinary(
+          'gswin64c',
+          ['-sDEVICE=pdfwrite', '-dCompatibilityLevel=1.4', `-dPDFSETTINGS=/${quality}`, '-dNOPAUSE', '-dBATCH', '-dQUIET', '-dSAFER', `-sOutputFile=${outPath}`, inPath],
+          undefined,
+          15 * 60_000
+        )
         if (!existsSync(outPath)) return { ok: false, error: res.stderr || `gs exit ${res.code}` }
         return { ok: true, bytes: new Uint8Array(await readFile(outPath)) }
       } catch (e) {
@@ -428,10 +442,18 @@ function registerIpc(): void {
     const outDir = join(tmpdir(), `jk3da-office-${Date.now()}-${Math.floor(Math.random() * 1e6)}`)
     try {
       await mkdir(outDir, { recursive: true })
-      const res = await runBinary('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', outDir, inPath])
+      // Eigenes, vorübergehendes Profil: so klappt die Umwandlung auch, während LibreOffice
+      // gerade offen ist, und das Profil des Nutzers bleibt unberührt.
+      const profile = pathToFileURL(join(outDir, 'profil')).href
+      const res = await runBinary(
+        'soffice',
+        [`-env:UserInstallation=${profile}`, '--headless', '--norestore', '--convert-to', 'pdf', '--outdir', outDir, inPath],
+        undefined,
+        5 * 60_000
+      )
       const outName = basename(inPath).replace(/\.[^.]+$/, '.pdf')
       const outPath = join(outDir, outName)
-      if (!existsSync(outPath)) return { ok: false, error: res.stderr || 'Konvertierung fehlgeschlagen' }
+      if (!existsSync(outPath)) return { ok: false, error: res.stderr.trim() || 'LibreOffice hat keine PDF-Datei erzeugt.' }
       return { ok: true, bytes: new Uint8Array(await readFile(outPath)), name: outName }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
@@ -455,6 +477,18 @@ if (!gotLock) {
   })
 
   app.whenReady().then(() => {
+    // Das Standardmenü des Browser-Kerns bringt Tastenkürzel mit, die in dieser App nichts
+    // verloren haben: Strg+R lädt das Fenster neu (ungespeicherte Arbeit weg), Strg+M
+    // minimiert, Strg+Plus/Minus vergrößert die ganze Oberfläche. Die App hat ihre eigene
+    // Menüleiste. In der Entwicklung bleibt es (Entwicklerwerkzeuge, Neu laden).
+    if (app.isPackaged) Menu.setApplicationMenu(null)
+
+    // Die App braucht weder Kamera, Mikrofon, Standort noch Benachrichtigungen. Erlaubt ist
+    // allein das Schreiben in die Zwischenablage (Kopieren-Knöpfe); alles andere wird abgelehnt.
+    const allowed = new Set(['clipboard-sanitized-write'])
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(allowed.has(permission)))
+    session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission))
+
     registerIpc()
     createWindow()
     // Claude-Steuerung (lokaler MCP-Server) — nur aktiv, wenn eingeschaltet.

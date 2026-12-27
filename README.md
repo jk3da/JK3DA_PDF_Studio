@@ -50,10 +50,10 @@ einer Unit-Test-Suite.
 
 ## Optionale Zusatzfunktionen
 
-Office-Import (LibreOffice) und Kompression (Ghostscript) nutzen freie externe Programme. Die
-App funktioniert ohne sie vollständig; zum Aktivieren siehe
-[`resources/bin/win/BINARIES.md`](resources/bin/win/BINARIES.md). Diese Programme werden bewusst
-**nicht mitgeliefert** (eigene Lizenzen, u. a. GPL/AGPL).
+Office-Import und Kompression nutzen die freien Programme LibreOffice bzw. Ghostscript, wenn
+sie auf dem Rechner installiert sind — die App findet sie von selbst. Ohne sie funktioniert
+alles andere vollständig. Beide werden bewusst **nicht mitgeliefert** (eigene Lizenzen,
+u. a. GPL/AGPL).
 
 Passwortschutz (qpdf, Apache-2.0) und Texterkennung (Tesseract als WebAssembly, Apache-2.0)
 sind eingebaut und brauchen nichts weiter.
@@ -71,4 +71,5 @@ liest, geht an Claude (Anthropic) — an JK3DA geht nichts.
 ## Lizenz
 
 [MIT](LICENSE) — verwendete Open-Source-Bibliotheken stehen unter ihren jeweiligen
-Lizenzen (MIT/Apache-2.0).
+Lizenzen (überwiegend MIT und Apache-2.0). Die Lizenztexte im Wortlaut zeigt die App unter
+*Hilfe → Lizenzen*; sie liegen außerdem als `THIRD-PARTY-LICENSES.txt` im Programmordner.

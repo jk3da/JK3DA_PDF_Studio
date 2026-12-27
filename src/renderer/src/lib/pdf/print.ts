@@ -29,7 +29,7 @@ export async function printDocument(): Promise<void> {
   let job: string | null = null
   try {
     const flat = await flattenAnnotations(bytes, annotations)
-    const doc = await pdfjs.getDocument({ data: flat.slice(0) }).promise
+    const doc = await pdfjs.getDocument({ data: flat.slice(0), isEvalSupported: false }).promise
     try {
       job = await window.jk3da.printBegin()
       const dpi = printDpi(doc.numPages)

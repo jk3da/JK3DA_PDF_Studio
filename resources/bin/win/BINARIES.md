@@ -1,31 +1,20 @@
-# Native Sidecars — hierher (`resources/bin/win/`)
+# Hilfsprogramme
 
-JK3DA PDF Studio läuft komplett ohne diese Binaries. Legst du sie hier ab, schalten sich die
-jeweiligen Funktionen frei (App neu starten). Der Main-Prozess ruft sie per `child_process` auf
-(siehe `src/main/index.ts` + `src/main/sidecars/`). Fehlt eine Binary, zeigt die App einen
-klaren Hinweis statt zu crashen.
+JK3DA PDF Studio läuft ohne zusätzliche Programme. Zwei Funktionen greifen auf fremde
+Programme zurück, ein drittes liegt der App bei:
 
-Die App sucht **exakt diese Dateinamen** in diesem Ordner:
+| Funktion | Programm | Woher die App es nimmt |
+|---|---|---|
+| Passwortschutz, geschützte PDFs öffnen | qpdf (Apache-2.0) | liegt bei — dieser Ordner, samt Lizenztexten |
+| Office-Datei importieren | LibreOffice | normale Installation auf dem Rechner (`Programme\LibreOffice`) |
+| Komprimieren | Ghostscript | normale Installation auf dem Rechner (`Programme\gs\gs…`) |
 
-| Funktion | Datei (genau so benennen) | Woher | Menü |
-|---|---|---|---|
-| Verschlüsselung / Passwort / Rechte | `qpdf.exe` (+ ggf. Begleit-DLLs aus dem qpdf-`bin`) | qpdf Release (GitHub `qpdf/qpdf`) | Datei → Sicherheit & Metadaten |
-| Komprimieren / PDF-A | `gswin64c.exe` | Ghostscript (AGPL/GPL Release) | Werkzeuge → Komprimieren |
-| Office ↔ PDF | `soffice.exe` (portable LibreOffice; ggf. ganzes `program/` daneben) | LibreOffice (portable) | Werkzeuge → Office importieren |
+LibreOffice und Ghostscript werden bewusst nicht mitgeliefert (Größe, eigene Lizenzen —
+u. a. GPL/AGPL). Fehlt eines, erklärt die App das beim Aufruf der Funktion und bietet die
+Download-Seite an.
 
-## Hinweise
-- **qpdf**: Die `qpdf.exe` braucht die DLLs aus ihrem Original-`bin`-Ordner. Am einfachsten den
-  ganzen qpdf-`bin`-Inhalt hierher kopieren.
-- **Texterkennung (OCR)** braucht kein Programm hier: sie ist in die App eingebaut (WebAssembly,
-  Sprachdaten Deutsch und Englisch liegen bei).
-- **soffice**: Portable LibreOffice mitsamt seinem `program/`-Verzeichnis. `soffice.exe` muss
-  direkt hier liegen (oder Pfad in `src/main/sidecars/index.ts` anpassen). Aufruf:
-  `soffice --headless --convert-to pdf --outdir <tmp> <datei>`.
-- **Lizenzen**: qpdf/Ghostscript/LibreOffice sind frei (AGPL/GPL/Apache/MPL). Für den
-  privaten Gebrauch unkritisch; bei Weitergabe die jeweiligen Lizenztexte beilegen.
-- Beim Packaging kopiert electron-builder `resources/bin/` nach `resources/bin/` ins Paket
-  (siehe `electron-builder.yml` → `extraResources`), also landen die Binaries automatisch mit.
+Die Texterkennung (OCR) braucht kein Programm: sie ist eingebaut (Tesseract als WebAssembly,
+Sprachdaten Deutsch und Englisch). Lizenzhinweise dazu: `tesseract-LICENSE.txt`.
 
-## Prüfen
-Nach dem Ablegen: App neu starten. Ist eine Binary korrekt hier, funktioniert der zugehörige
-Menüpunkt; fehlt sie, kommt in der Statusleiste z. B. „Ghostscript (gswin64c.exe) fehlt …".
+Liegt hier zusätzlich eine `soffice.exe` oder `gswin64c.exe`, hat sie Vorrang vor der
+Installation auf dem Rechner.

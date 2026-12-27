@@ -5,7 +5,8 @@
 // 2. Berechnet SHA-256 für Setup, Portable und ZIP
 // 3. Schreibt release/RELEASE-SHA256.txt (für die Release-Beschreibung)
 // 4. Mit --site: zieht Download-Links, Version und Prüfsummen in der Website nach
-//    (app/apps/pdf-studio/page.tsx, lib/software.ts, Seed-Route der /apps-Karte).
+//    (app/apps/pdf-studio/page.tsx, lib/software.ts, Seed-Route der /apps-Karte)
+//    und ersetzt das Bildschirmfoto der Seite durch docs/screenshot.png, wenn es sich geändert hat.
 //
 // Die Website-Ersetzungen sind reine Regex-Updates — Texte/Features bleiben unberührt.
 
@@ -83,4 +84,15 @@ if (siteIdx > 0) {
       console.log(`Website: ${rel} aktualisiert`)
     } else console.log(`Website: ${rel} unverändert`)
   }
+
+  // Bildschirmfoto: Landing-Page und /apps-Karte zeigen dieselbe Datei.
+  const shotFrom = join(root, 'docs', 'screenshot.png')
+  const shotRel = 'public/apps/pdf-studio/screenshot.png'
+  const shotTo = join(site, shotRel)
+  if (!existsSync(shotFrom) || !existsSync(shotTo)) {
+    console.warn(`Website: ${shotRel} oder docs/screenshot.png nicht gefunden — übersprungen`)
+  } else if (sha(shotFrom) !== sha(shotTo)) {
+    copyFileSync(shotFrom, shotTo)
+    console.log(`Website: ${shotRel} aktualisiert`)
+  } else console.log(`Website: ${shotRel} unverändert`)
 }

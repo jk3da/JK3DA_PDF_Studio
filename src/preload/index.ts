@@ -80,6 +80,8 @@ const api = {
   systemFont: (file: string): Promise<Uint8Array | null> => ipcRenderer.invoke(IPC.systemFont, file),
   /** Öffnet eine Web- oder Mail-Adresse im Standardprogramm (nur http, https, mailto). */
   openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke(IPC.openExternal, url),
+  /** Lizenztexte der enthaltenen Software (null, wenn die Liste fehlt — etwa in der Entwicklung). */
+  licenses: (): Promise<string | null> => ipcRenderer.invoke(IPC.licenses),
   /** Dateipfad einer hereingezogenen Datei ('' wenn sie keinen hat). */
   pathForFile: (file: File): string => {
     try {

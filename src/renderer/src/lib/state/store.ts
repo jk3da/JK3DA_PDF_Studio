@@ -8,6 +8,7 @@ export type ModalId =
   | 'forms'
   | 'security'
   | 'about'
+  | 'licenses'
   | 'watermark'
   | 'headerFooter'
   | 'shortcuts'

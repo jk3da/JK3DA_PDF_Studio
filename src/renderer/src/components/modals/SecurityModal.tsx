@@ -58,7 +58,7 @@ export default function SecurityModal(): JSX.Element {
       permissions: perms
     })
     if (!res.ok) {
-      setStatus(res.error === 'qpdf-missing' ? 'qpdf fehlt.' : `Verschlüsselung fehlgeschlagen: ${res.error}`)
+      setStatus(res.error === 'qpdf-missing' ? 'Verschlüsselung nicht verfügbar — bitte die App neu installieren.' : `Verschlüsselung fehlgeschlagen: ${res.error}`)
       return
     }
     const base = (name ?? 'dokument').replace(/\.pdf$/i, '')
@@ -103,8 +103,8 @@ export default function SecurityModal(): JSX.Element {
           <div className="flex items-start gap-2 rounded border border-amber-600/50 bg-amber-500/10 p-3 text-sm text-amber-200">
             <span className="mt-0.5 shrink-0"><Icon name="error-banner" size={18} /></span>
             <div>
-              <b>qpdf.exe fehlt.</b> Lege es unter <code className="text-amber-100">resources/bin/win/qpdf.exe</code> ab,
-              dann funktioniert die Verschlüsselung (Neustart der App).
+              <b>Die Verschlüsselung ist gerade nicht verfügbar.</b> Das dafür mitgelieferte Hilfsprogramm (qpdf)
+              fehlt im Programmordner. Eine erneute Installation der App behebt das.
             </div>
           </div>
         )}

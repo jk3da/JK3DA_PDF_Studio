@@ -127,9 +127,9 @@ export default function TitleBar({ onOpen }: { onOpen: () => void }): JSX.Elemen
         { label: 'Zuschneiden anwenden', icon: 'crop', onClick: () => void applyCropToDoc(), disabled: dis },
         { label: 'Sicherheit & Metadaten…', icon: 'encrypt-lock', onClick: () => s().setModal('security'), disabled: dis },
         { divider: true },
-        { label: 'Office-Datei importieren… (nativ)', icon: 'import-office', onClick: () => void importOfficeAsPdf() },
-        { label: 'Komprimieren – E-Book (nativ)', icon: 'compress', onClick: () => void compressDocument('ebook'), disabled: dis },
-        { label: 'Komprimieren – Bildschirm (nativ)', icon: 'compress', onClick: () => void compressDocument('screen'), disabled: dis },
+        { label: 'Office-Datei importieren… (braucht LibreOffice)', icon: 'import-office', onClick: () => void importOfficeAsPdf() },
+        { label: 'Komprimieren – E-Book (braucht Ghostscript)', icon: 'compress', onClick: () => void compressDocument('ebook'), disabled: dis },
+        { label: 'Komprimieren – Bildschirm (braucht Ghostscript)', icon: 'compress', onClick: () => void compressDocument('screen'), disabled: dis },
         { label: 'Texterkennung (OCR) – Deutsch', icon: 'ocr', onClick: () => void runOcr('deu'), disabled: dis },
         { label: 'Texterkennung (OCR) – Englisch', icon: 'ocr', onClick: () => void runOcr('eng'), disabled: dis },
         { label: 'Texterkennung (OCR) – Deutsch + Englisch', icon: 'ocr', onClick: () => void runOcr('deu+eng'), disabled: dis },
@@ -141,6 +141,7 @@ export default function TitleBar({ onOpen }: { onOpen: () => void }): JSX.Elemen
       name: 'Hilfe',
       items: [
         { label: 'Tastenkürzel…', icon: 'settings', onClick: () => s().setModal('shortcuts') },
+        { label: 'Lizenzen…', icon: 'permissions', onClick: () => s().setModal('licenses') },
         { label: 'Über JK3DA PDF Studio', icon: 'about', onClick: () => s().setModal('about') }
       ]
     }

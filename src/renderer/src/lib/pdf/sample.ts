@@ -42,23 +42,26 @@ export async function createWelcomePdf(): Promise<Uint8Array> {
   }
 
   section('So startest du', [
-    'Eigene PDF oeffnen: Strg+O — oder die Datei einfach ins Fenster ziehen.',
+    'Eigene PDF öffnen: Strg+O — oder die Datei einfach ins Fenster ziehen.',
+    'Mehrere PDFs liegen als Tabs über dem Dokument.',
     'Links findest du alle Werkzeuge: Text, Markieren, Formen, Stempel u. v. m.',
-    'Aenderungen sichern mit Strg+S ("Speichern unter" — dein Original bleibt unberuehrt).'
+    'Sichern mit Strg+S: Du wählst einen neuen Namen — dein Original bleibt unberührt.'
   ])
 
   section('Praktisch zu wissen', [
-    'Strg+Mausrad zoomt, die Leertaste gedrueckt halten verschiebt die Ansicht.',
-    'Rechtsklick auf eine Anmerkung oeffnet das Kontextmenue.',
-    'Alle Tastenkuerzel: Menue "Hilfe" -> "Tastenkuerzel".'
+    'Strg+Mausrad zoomt, die Leertaste gedrückt halten verschiebt die Ansicht.',
+    'Strg+F sucht im Dokument; die Treffer werden hervorgehoben.',
+    'Gescannte Seiten macht „Werkzeuge › Texterkennung (OCR)“ durchsuchbar.',
+    'Rechtsklick auf eine Anmerkung öffnet das Kontextmenü.',
+    'Alle Tastenkürzel: Menü „Hilfe › Tastenkürzel“.'
   ])
 
   section('Deine Daten bleiben bei dir', [
-    'Diese App stellt keinerlei Netzwerkverbindungen her.',
-    'Kein Konto, keine Cloud, keine Telemetrie.'
+    'Die App arbeitet ohne Internet: kein Konto, keine Cloud, keine Telemetrie.',
+    'Nur wenn du oben rechts „Claude“ einschaltest, geht das, was Claude liest, an Claude.'
   ])
 
-  page.drawText('Viel Spass!', { x: 56, y: y - 6, size: 13, font: bold, color: blue })
+  page.drawText('Viel Spaß!', { x: 56, y: y - 6, size: 13, font: bold, color: blue })
 
   return doc.save()
 }
